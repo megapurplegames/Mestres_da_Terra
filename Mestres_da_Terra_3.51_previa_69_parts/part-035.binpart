@@ -1,0 +1,500 @@
+      <div style="font-size:calc(10px * var(--mdt-text-scale));color:var(--cream-dim);letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;display:flex;align-items:center;gap:6px">⚡ Ação — ${pIcon(selectedProduct, 'pimg-sm')} ${prod.name}</div>
+      <div style="display:flex;flex-direction:column;gap:5px">
+        ${sick ? `<button class="btn btn-green btn-sm btn-full ${canUse() && ctrls >= Math.max(1,p.productions[selectedProduct]||0) ? 'mdt62-treat-ready' : ''}" onclick="onTreatDisease('${selectedProduct}')" ${!canUse() || ctrls < Math.max(1,p.productions[selectedProduct]||0) ? 'disabled' : ''}>🧪 Tratar ${MdT.pests[pest].name} (${ctrls})</button>` : ''}
+        <button class="btn btn-green btn-sm btn-full" onclick="onSellStock('${selectedProduct}')" ${!canUse() || (p.inventory[selectedProduct] ?? 0) <= 0 ? 'disabled' : ''}>${giIcon('coin', 'width:14px;height:14px;vertical-align:-2px;margin-right:4px')}Vender bruto · ${money.format(game.market[selectedProduct]?.sell ?? 0)}</button>
+        <button class="btn btn-blue btn-sm btn-full" onclick="onProcessStock('${selectedProduct}')" ${!canUse() || (p.inventory[selectedProduct] ?? 0) <= 0 || (sick && protSel <= 0) ? 'disabled' : ''} title="${sick ? (protSel > 0 ? 'Imunidade ativa: processamento liberado (RN-013)' : 'Produção doente não pode ser processada') : ''}">${giIcon('gear', 'width:14px;height:14px;vertical-align:-2px;margin-right:4px')}${sick && protSel <= 0 ? '🧫 Doente: não processa' : sick ? `Processar → ${prod.processedName} 🛡` : `Processar → ${prod.processedName}`}</button>
+        <button class="btn btn-purple btn-sm btn-full" onclick="onSellAllProcessed()" ${!canUse() || !anyProcessed ? 'disabled' : ''}>${giIcon('crate', 'width:14px;height:14px;vertical-align:-2px;margin-right:4px')} Vender TODOS proc. · ${money.format(processedEstimate(p))}</button>
+      </div>
+      <div style="font-size:calc(10px * var(--mdt-text-scale));color:var(--cream-muted);margin-top:5px">Bruto: ${Math.round(p.inventory[selectedProduct] ?? 0)} · Proc.: ${Math.round(p.processed[selectedProduct] ?? 0)}${sick ? ` · <span style="color:#ff9090">praga nível ${p.disease[selectedProduct]}${(p.neglected?.[selectedProduct] ?? 0) >= MdT.NEGLECT_LIMIT ? ' — MORRE na próxima!' : ` (${p.neglected?.[selectedProduct] ?? 0}/${MdT.NEGLECT_LIMIT + 1} rodadas)`}</span>` : ''}${(p.protect?.[selectedProduct] ?? 0) > 0 ? ` · <span style="color:#7fd4ff" title="Imunidade pós-tratamento (RN-015): 0% de chance de efeito negativo">🛡 imunidade ${p.protect[selectedProduct]} rodada(s)</span>` : ''}</div>
+    </div>`);
+  } else qa.innerHTML = '';
+  const ss = $('supply-shortcuts');
+  if (game.hasRolled && isHuman() && !game.gameOver) {
+    ss.innerHTML = giReplace(`<div style="background:rgba(0,0,0,.3);border:1px solid var(--bark-light);border-radius:8px;padding:8px 10px">
+      <div style="font-size:calc(10px * var(--mdt-text-scale));color:var(--cream-dim);letter-spacing:1px;text-transform:uppercase;margin-bottom:6px">🧪 Comprar Insumos</div>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        ${[['feed', '🌾 Ração', 'R$12k', 12000], ['water', '💧 Água', 'R$7k', 7000], ['energy', '⚡ Energia', 'R$8,5k', 8500]]
+        .map(([k, n, pr, c]) => `<button class="btn btn-orange btn-sm btn-full" onclick="onBuySupply('${k}')" ${!canUse() || p.cash < c ? 'disabled' : ''}>${n} ${pr}</button>`).join('')}
+      </div>
+    </div>`);
+  } else ss.innerHTML = '';
+  const bet = $('btn-end-turn');
+  if (bet) bet.disabled = !isHuman() || !game.hasRolled || game.gameOver || rolling || turn58Current(end58Pending);
+}
+/* RF-052: abre/fecha a bandeja flutuante da mão (fechada por padrão) */
+function onToggleTray(force) {
+  const t = $('card-tray'); if (!t) return;
+  const open = force != null ? !!force : !t.classList.contains('open');
+  t.classList.toggle('open', open);
+  $('hand-trigger')?.setAttribute('aria-expanded',String(open));
+  if(!open)hideHandSpotlight();
+  trayOpenNow = open; renderTimer(); // RF-130
+  sfx('card');
+}
+/** RF-073 c/RF-078: titular do aparelho — online, meu assento; local, humano da vez (ou o 1º humano na vez da IA). */
+function holderPlayer() {
+  if (!game) return null;
+  if (Net.enabled && Net.seat != null && game.players && game.players[Net.seat]) return game.players[Net.seat];
+  const act = active();
+  if (act && act.role === 'human') return act;
+  return (game.players || []).find(pl => pl.role === 'human') || act;
+}
+function renderCardTray() {
+  const me = game ? holderPlayer() : null; if (!me) return;
+  hideHandSpotlight();
+  const handLen = (me.hand || []).length;
+  const hb = $('hand-badge'); if (hb) hb.textContent = handLen;
+  const bbc = $('btn-buy-card');
+  if (bbc) { // RN-021 (RF-062): preço = N×valor base e vêm N cartas (N = temporada)
+    const cost = game && MdT.cardQuote ? MdT.cardQuote(game,me,'avulso').total : MdT.CARD_PRICE;
+    const qty = Math.max(1, Math.min(game ? game.seasonNumber : 1, MdT.HAND_LIMIT - handLen));
+    bbc.disabled = !!game.gameOver; // a vitrine é consultável mesmo fora da vez
+    bbc.innerHTML = `${cardBackHTML(seatCardBack(me.id))}<span class="mdt62-buy-copy"><strong>Visitar Loja de Cartas</strong><small>A partir de ${money.format(cost)}</small></span><span class="mdt62-buy-arrow" aria-hidden="true">›</span>`;
+  }
+  const scroll = $('card-tray-scroll'); if (!scroll) return;
+  // RF-073 c/RN-030: SEMPRE a própria mão (também no turno dos outros) — a mão dos outros nunca aparece
+  if (me.role === 'human' && handLen > 0) {
+    scroll.innerHTML = giReplace(me.hand.map((card, idx) => {
+      if(idx>=MdT.HAND_LIMIT)return `<button class="card-hand-item mdt-reserve-card" disabled aria-label="Carta de reserva bloqueada" title="Reserva bloqueada até liberar espaço">${cardBackHTML(seatCardBack(me.id))}<span>Reserva</span></button>`;
+      const fanDeg = me.hand.length > 1 ? (idx - (me.hand.length - 1) / 2) * 2.5 : 0;
+      return `<button class="card-hand-item" aria-label="${esc(card.name)}" data-card-idx="${idx}" style="--fan:${fanDeg}deg">
+        ${cardHTML(card, { glow: card.uid === lastReceivedUid })}
+      </button>`;
+    }).join(''));
+  } else if (me.role === 'human') {
+    scroll.innerHTML = '<div class="card-tray-empty">Sua mão está vazia. Compre uma carta no botão acima.</div>';
+  } else {
+    scroll.innerHTML = '<div class="card-tray-empty">A mão dos outros nunca aparece por aqui.</div>';
+  }
+}
+// Delegação de clique da bandeja (sem JSON serializado em onclick)
+if (typeof document !== 'undefined' && $('card-tray-scroll')) {
+  const sc=$('card-tray-scroll');
+  sc.addEventListener('mouseover',e=>{const item=e.target.closest('[data-card-idx]');if(item&&!item.contains(e.relatedTarget))showHandSpotlight(+item.dataset.cardIdx);});
+  sc.addEventListener('mouseout',e=>{const item=e.target.closest('[data-card-idx]');if(item&&!item.contains(e.relatedTarget))hideHandSpotlight();});
+  sc.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-card-idx]');
+    if (item) onOpenHandCard(+item.dataset.cardIdx);
+  });
+}
+function showHandSpotlight(idx){
+  const el=$('mdt-hand-spotlight'),me=holderPlayer(),card=me?.hand?.[idx];if(!el||!card||idx>=MdT.HAND_LIMIT||revealOpenNow||typeof matchMedia!=='function'||!matchMedia('(hover: hover) and (pointer: fine)').matches)return;
+  el.innerHTML=`<div class="mdt-spot-inner"><div class="mdt-spot-card">${cardHTML(card)}</div><aside><small>CARTA DA SUA MÃO</small><h2>${esc(card.name)}</h2><p>${esc(MdT.cardDisplayText(card.text))}</p><div class="mdt-spot-type">${esc(card.type)} · ${esc(card.rarity||'')}</div><p>Retire o cursor para fechar. Clique na carta para usar ou guardar.</p></aside></div>`;el.hidden=false;
+}
+function hideHandSpotlight(){const el=$('mdt-hand-spotlight');if(el)el.hidden=true;}
+function historyNormalize(text){return String(text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');}
+function historyMatches(log,query,tone){
+  const actual=log.tone||'normal';
+  return (!query||historyNormalize(log.text).includes(historyNormalize(query)))&&(tone==='all'||(tone==='attention'?(actual==='warning'||actual==='danger'):actual===tone));
+}
+function renderLog() {
+  const el = $('log-box'); if (!el || !game) return;
+  const logs=game.logs||[],query=($('mdt-history-query')?.value||'').trim(),tone=$('mdt-history-tone')?.value||'all';
+  const shown=logs.filter(l=>historyMatches(l,query,tone));
+  const wasBottom=el.scrollHeight-el.scrollTop-el.clientHeight<30;
+  el.innerHTML = shown.map(l => {const pid=MdT.productIds.find(id=>historyNormalize(l.text).includes(historyNormalize(MdT.products[id].name)));const type=['normal','success','warning','danger','bot'].includes(l.tone)?l.tone:'normal';return `<div class="log-entry log-${type}"><span class="mdt-log-art">${pid?pIcon(pid,'pimg-md'):giIcon(type==='warning'||type==='danger'?'warn':'scroll','width:28px;height:28px')}</span><span>${esc(l.text)}</span></div>`;}).join('')||'<div class="mdt-history-empty">Nenhum registro corresponde aos filtros.</div>';
+  if(wasBottom)el.scrollTop=el.scrollHeight;
+  const badge=$('mdt-log-count');if(badge)badge.textContent=logs.length;
+  const status=$('mdt-history-status');if(status)status.textContent=`${shown.length} de ${logs.length} registros recentes`;
+  // O buffer da engine tem limite de 140. Comprimento não identifica novas mensagens.
+  const prev=_botLogLastId?logs.findIndex(l=>l.id===_botLogLastId):-1;
+  const freshLogs=logs.slice(prev+1);
+  _botLogLastId=logs.length?logs[logs.length-1].id:null;
+  const lastBotTalk = [...freshLogs].reverse().find(l => l.tone === 'bot');
+  if (lastBotTalk) {
+    const talk = /^💬 (.+?) \(IA\): "(.*)"$/.exec(lastBotTalk.text);
+    if (talk) botVoicePop(talk[1], talk[2]);
+  }
+}
+function onHistoryFilter(clear=false){if(clear){const q=$('mdt-history-query'),t=$('mdt-history-tone');if(q)q.value='';if(t)t.value='all';}renderLog();const el=$('log-box');if(el)el.scrollTop=el.scrollHeight;}
+function onToggleHistory(force){const el=$('log-box'),btn=$('mdt-history-toggle');if(!el||!btn)return;const open=force==null?el.hidden:!!force;el.hidden=!open;const tools=$('mdt-history-tools');if(tools)tools.hidden=!open;btn.setAttribute('aria-expanded',String(open));const panel=$('hist-panel');if(panel)panel.classList.toggle('mdt-history-open',open);if(open){renderLog();el.scrollTop=el.scrollHeight;}}
+let _botLogLastId = null;
+function renderFarmers() {
+  const el = $('farmers-scroll'); if (!el || !game) return;
+  // RF-027: cards quadrados; clicar em um esconde os demais e mostra status grandes
+  // RF-054: durante a partida só aparecem os PONTOS DE PRODUÇÃO (o resto só no final)
+  const scoreOf = (pl) => game.gameOver ? finalInfo(pl).total : null;
+  if (focusedFarmer >= 0 && game.players[focusedFarmer]) {
+    const p = game.players[focusedFarmer];
+    const isActive = p.id === game.activePlayer && !game.gameOver;
+    const profit = p.revenue - p.expenses;
+    const totalScore = scoreOf(p);
+    const missionDone = MdT.evalMission(p);
+    const ownedProds = MdT.productIds.filter(pid => (p.productions[pid] ?? 0) > 0);
+    const protectedCnt = ownedProds.filter(pid => (p.protect?.[pid] ?? 0) > 0).length;
+    const sickCnt = ownedProds.filter(pid => (p.disease[pid] ?? 0) > 0).length;
+    const role = p.role === 'bot' ? giIcon('bot') + ' IA' : p.id === 0 ? giIcon('crown') + ' HOST' : giIcon('user') + ' HUMANO';
+    el.innerHTML = giReplace(`
+    <div class="farmers-focus">
+      <button class="btn btn-ghost btn-sm" onclick="onUnfocusFarmer()">◀ Todos os fazendeiros</button>
+      <div class="ff-head">
+        <div class="ff-avatar">${avatarHTML(p, 'av-lg')}</div>
+        <div class="ff-name">${esc(p.name)}</div>
+        <div class="ff-roleline">
+          <span class="farmer-role ${p.role === 'bot' ? 'badge-bot' : p.id === 0 ? 'badge-host' : 'badge-human'}">${role}</span>
+          ${isActive ? '<span style="font-size:calc(10px * var(--mdt-text-scale));font-weight:800;color:var(--gold-light);letter-spacing:1px;animation:shimmer 1.5s ease-in-out infinite">▶ JOGANDO AGORA</span>' : ''}
+          ${missionDone ? '<span style="font-size:calc(10px * var(--mdt-text-scale));color:var(--green-l);font-weight:800">🏆 missão no caminho</span>' : ''}
+        </div>
+      </div>
+      <div class="ff-stats">
+        <div class="ff-cell"><div class="l">💰 Caixa</div><div class="v" style="color:var(--gold-light)">${money.format(p.cash)}</div></div>
+        <div class="ff-cell"><div class="l">🌾 Lotes existentes</div><div class="v" style="color:#d9b3ff">${MdT.cntKind(p,'plant')+MdT.cntKind(p,'animal')}</div></div>
+        <div class="ff-cell"><div class="l">📈 Lucro do mês</div><div class="v" style="color:${profit >= 0 ? '#7fda5e' : '#ff7070'}">${profit >= 0 ? '+' : ''}${money.format(profit)}</div></div>
+        <div class="ff-cell m64-cell"><div class="l">🎯 Missão</div><div class="v m64-row"><span class="m64-copy">${esc(p.mission?.name ?? '—')}</span></div>${mission65Overview(p)}</div>
+        <div class="ff-cell"><div class="l">🌱 Produções</div><div class="v">${ownedProds.length} <small>tipos · ${MdT.cntKind(p, 'plant')}🌱 ${MdT.cntKind(p, 'animal')}🐄</small></div></div>
+        <div class="ff-cell"><div class="l">🃏 Cartas na mão</div><div class="v">${p.hand.length}</div></div>
+        <div class="ff-cell"><div class="l">⚙️ Equipamentos</div><div class="v">${MdT.eqOwned(p).length}</div></div>
+        <div class="ff-cell"><div class="l">👷 Funcionários</div><div class="v">${p.employees.length}</div></div>
+        <div class="ff-cell"><div class="l">🧪 Saúde</div><div class="v" style="font-size:calc(16px * var(--mdt-text-scale))">${sickCnt ? `<span style="color:#ff9090">${sickCnt} doente(s)</span>` : '<span style="color:#7fda5e">tudo sadio</span>'}${protectedCnt ? ` <small>🛡 ${protectedCnt} protegida(s)</small>` : ''}</div></div>
+        <div class="ff-cell"><div class="l">🧺 Recursos</div><div class="v" style="font-size:calc(15px * var(--mdt-text-scale))">🌾${Math.round(p.inventory.racao)} · 💧${Math.round(p.inventory.agua)} · ⚡${Math.round(p.inventory.energia)}</div></div>
+      </div>
+      ${ownedProds.length ? `<div><div style="font-size:calc(10px * var(--mdt-text-scale));color:var(--cream-muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Produções (${ownedProds.length})</div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px">${ownedProds.map(pid => {
+          const sick = (p.disease[pid] ?? 0) > 0, prot = (p.protect?.[pid] ?? 0) > 0;
+          return `<span class="farmer-prod-chip${sick ? ' sick' : ''}" style="font-size:calc(12px * var(--mdt-text-scale));padding:4px 8px">${pIcon(pid, 'pimg-xs')} ${MdT.products[pid].name} ×${p.productions[pid]}${prot ? ` <span style="color:#7fd4ff" title="Imunidade pós-tratamento (RN-015)">🛡${p.protect[pid]}</span>` : ''}${sick ? ' ⚠️' : ''}</span>`;
+        }).join('')}</div></div>` : ''}
+    </div>`);
+    return;
+  }
+  // Grade quadrada (RF-027)
+  el.innerHTML = giReplace(`<div class="farmers-grid">${game.players.map((p, i) => {
+    const isActive = p.id === game.activePlayer && !game.gameOver;
+    const totalScore = scoreOf(p);
+    return `<div class="farmer-sq${isActive ? ' is-active' : ''}" onclick="onFocusFarmer(${i})" role="button" tabindex="0">
+      ${isActive ? '<span class="fs-vez">▶ VEZ</span>' : ''}
+      <span class="fs-role">${p.role === 'bot' ? 'IA' : p.id === 0 ? 'HOST' : 'HUM'}</span>
+      <div class="fs-avatar">${avatarHTML(p, 'av-lg')}</div>
+      <div class="fs-name">${esc(p.name)}</div>
+      <div class="fs-cash">${money.format(p.cash)}</div>
+      ${totalScore !== null ? `<span class="fs-pts">🌾 ${totalScore} pts</span>` : `<span class="fs-pts" style="opacity:.55">T${game.seasonNumber}/${game.totalSeasons}</span>`}
+    </div>`;
+  }).join('')}</div>
+  <div style="text-align:center;font-size:calc(10px * var(--mdt-text-scale));color:var(--cream-muted);margin-top:10px">Os pontos de conquista serão revelados apenas na contagem final. Toque em um fazendeiro para ver os status rápidos.</div>`);
+}
+function onFocusFarmer(i) { focusedFarmer = i; renderFarmers(); sfx('click'); }
+function onUnfocusFarmer() { focusedFarmer = -1; renderFarmers(); sfx('click'); }
+
+/* ═══════════════ CONSTRUTORES DE MODAL ══════════════════════ */
+// Resumo informativo: sem alterar o motor, preços, estoque ou regras de compra.
+function shopSpecialSummary(p, products) {
+  const summary = { recipes: 0, preparing: 0, stocked: 0, gross: 0 };
+  for (const sp of products) {
+    if (p.recipes?.[sp.id]) summary.recipes++;
+    summary.preparing += (p.specialQueue || []).filter(q => q.sid === sp.id).reduce((n, q) => n + q.qty, 0);
+    const qty = p.specials?.[sp.id] || 0;
+    summary.stocked += qty;
+    summary.gross += qty * sp.price;
+  }
+  return summary;
+}
+function onBuyBusiness(id){dispatch('buyBusiness',[id],{sound:'good',onOk:r=>showToast('Parabéns, você adquiriu o negócio!',r.name,'success')});}
+let businessFilter='all',businessPage=0;
+function setBusinessFilter(filter){businessFilter=filter;businessPage=0;$('modal-body').innerHTML=giReplace(buildLoja());}
+function changeBusinessPage(delta){businessPage=Math.max(0,businessPage+delta);$('modal-body').innerHTML=giReplace(buildLoja());}
+function buildBusinessCatalog(p){
+  const available=MdT.businesses.filter(b=>!p.businesses?.[b.id]);
+  const group=b=>{const kinds=new Set(Object.keys(b.needs).map(pid=>MdT.products[pid].kind));return kinds.size>1?'misto':kinds.has('animal')?'animal':'plant';};
+  const filters=[['all','Todos'],['plant','Agricultura'],['animal','Pecuária'],['misto','Mistos'],['ready','Disponíveis']];
+  const list=available.filter(b=>businessFilter==='all'||businessFilter==='ready'&&MdT.businessStatus(p,b).ready||group(b)===businessFilter);
+  const pageSize=6,pages=Math.max(1,Math.ceil(list.length/pageSize));businessPage=Math.min(businessPage,pages-1);
+  const cards=list.slice(businessPage*pageSize,(businessPage+1)*pageSize).map(b=>{const st=MdT.businessStatus(p,b),cost=shopDisplayedPrice(p,b.cost);return `<article><img src="${specialArtURL(b.art)}" alt=""><h4>${esc(b.name)}</h4><div>${st.requirements.map(r=>`<div class="mdt-biz-req ${r.have>=r.qty?'ready':''}">${pIcon(r.pid,'pimg-sm')} ${esc(MdT.products[r.pid].name)} <b>${r.have}/${r.qty}</b><progress max="${r.qty}" value="${Math.min(r.have,r.qty)}"></progress></div>`).join('')}</div><strong>${money.format(cost)}</strong><button class="btn btn-sm btn-green" onclick="onBuyBusiness('${b.id}')" ${canUse()&&st.ready&&p.cash>=cost&&!p.frozenTurns?'':'disabled'}>${st.ready?(p.cash>=cost?'Adquirir negócio':'Saldo insuficiente'):'Objetivos pendentes'}</button></article>`;}).join('');
+  return `<section class="mdt-business"><h3>Abra seu comércio · ${available.length} disponíveis</h3><p>Mantenha os lotes maduros exigidos. Falência significa perda do investimento, saldo comercial, receitas, mercadorias e encomendas. 20% de cada venda ficam no caixa comercial até retirada.</p><nav class="mdt-commerce-tabs">${filters.map(([id,name])=>`<button aria-pressed="${businessFilter===id}" onclick="setBusinessFilter('${id}')">${name}</button>`).join('')}</nav><div class="mdt-business-grid">${cards||'<p>Nenhum comércio nesta categoria.</p>'}</div><div class="mdt-card-pager"><button class="btn btn-ghost" onclick="changeBusinessPage(-1)" ${businessPage===0?'disabled':''}>Anterior</button>${businessPage+1}/${pages}<button class="btn btn-ghost" onclick="changeBusinessPage(1)" ${businessPage+1>=pages?'disabled':''}>Próxima</button></div>${Object.keys(p.businesses||{}).length?'<button class="btn btn-green btn-sm" onclick="onCloseModal();onOpenModal(\'comercios\')">Administrar meus comércios</button>':''}${(p.businessFailures||[]).length?`<details><summary>Histórico de falências (${p.businessFailures.length})</summary>${p.businessFailures.slice(-10).reverse().map(f=>`<p>${esc(MdT.businesses.find(b=>b.id===f.id)?.name||f.id)} · T${f.season} R${f.round} · ${money.format(f.balance)} de caixa perdido. ${esc(f.reason.join('; '))}</p>`).join('')}</details>`:''}</section>`;
+}
+function shopTabArt36(id,ic){
+ if(!hasAssets())return giIcon(ic,'width:38px;height:38px');
+ const refs={producao:ASSETS.PROD?.milho,equip:ASSETS.SHOP_ART?.trator,insumos:ASSETS.SHOP_ART?.feed,equipe:ASSETS.SHOP_ART?.agronomo,venda:ASSETS.SHOP_ART?.vendedorLoja};
+ const art=refs[id];return art?`<img class="mdt-shop-tab-art" src="${art}" alt=""/>`:giIcon(ic,'width:38px;height:38px');
+}
+function buildLoja(manage=false) {
+  const p = holderPlayer(); if (!p) return '';
+  const can = canUse();
+  const price = base => shopDisplayedPrice(p,base);
+  const canBuy = can && !(p.frozenTurns > 0);
+  // rev. v3.45.0/RF-193 (RN-135): toda etiqueta de custo ganha o sprite do acervo — loja descrita 100% por imagens.
+  const ctI = (name) => giIcon(name, 'width:11px;height:11px;vertical-align:-1px;margin-right:3px');
+  const costTagsFor = (prod) => {
+    const tags = [];
+    if (prod.water > 0) tags.push(`<span class="cost-tag" style="border:1px solid rgba(116,185,255,.4);color:#74b9ff">${ctI('drop')}${prod.water} água/mês</span>`);
+    if (prod.energy > 0) tags.push(`<span class="cost-tag" style="border:1px solid rgba(240,192,96,.4);color:#f0c060">${ctI('bolt')}${prod.energy} energia/mês</span>`);
+    if (prod.feed > 0) tags.push(`<span class="cost-tag" style="border:1px solid rgba(184,232,120,.4);color:#b8e878">${ctI('wheat')}${prod.feed} ração/mês</span>`);
+    if (prod.vet > 0) tags.push(`<span class="cost-tag" style="border:1px solid rgba(244,168,154,.4);color:#f4a89a">${ctI('syringe')}Cuidados veterinários</span>`);
+    return tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${tags.join('')}</div>` : '';
+  };
+  let content = '';
+  if (!manage && currentShopTab === 'producao') {
+    content = lot65CapacityLine(p)+shopCatalog(MdT.productIds.map(pid => {
+      const prod=MdT.products[pid], star=!!(MdT.isStar && MdT.isStar(game,pid)),cap=Net.enabled?null:MdT.lotCapacity65(p,pid);
+      return miniShopCard({pid,name:prod.name,kind:prod.kind,search:prod.kind==='plant'?'cultivos agricultura':'animais pecuária',art:pIcon(pid,'pimg-lg shop-prod-art'),price:money.format(price(prod.buyCost)),status:cap?`${cap.own}/${cap.perType} ${lot65Text('lotes','lots')}`:star?'Estrela da estação':`${prod.unit} · ${p.productions[pid]||0} na fazenda`,action:`onBuyProduction('${pid}')`,disabled:!canBuy||p.cash<price(prod.buyCost)||(cap&&!cap.allowed),star,detail:`<p>${esc(prod.note)}</p>${cap?lot65CapacityLine(p,pid):''}${costTagsFor(prod)}${star?'<p>Estrela: imune a efeitos negativos, +10% ouro e +4% produção.</p>':''}`});
+    }));
+  } else if (!manage && currentShopTab === 'equip') {
+    content = shopCatalog(Object.values(MdT.equipment).map(item=>{
+      const st=MdT.equipmentCondition(p,item.id);
+      return miniShopCard({equipment:item.id,name:item.name,art:shopItemArt(item.id,giIcon(SHOP_ITEM_GI[item.id] || 'gear', SHOP_BIG_CSS)),price:money.format(price(item.cost)),status:st.damaged?'Desgastado · sem bônus':st.owned?`Possui ×${st.owned}`:'Equipamento',action:`onBuyEquipment('${item.id}')`,disabled:!canBuy||p.cash<price(item.cost),detail:`<p>${esc(item.text)}</p><p>Consumo: ${item.energyPerTurn||0} energia/mês${item.monthly>0?' · manutenção mensal':''}</p><p>${item.usesLife!==undefined?`${item.usesLife} usos · ${item.energyPerUse} energia/uso`:`${item.seasonsLife} temporada(s) de vida útil`}</p>${item.id==='ferramentas'?'<p>Use um conjunto para consertar equipamento desgastado. Enquanto possuídas, também melhoram a produção.</p>':''}${st.damaged?'<p>O equipamento está guardado e não concede bônus até o reparo.</p>':''}`});
+    }));
+  } else if (!manage && currentShopTab === 'insumos') {
+    const alerts=shopSupplyAlerts(p), rows=[['feed','Ração +12',12000],['water','Água +25',7000],['energy','Energia +35',8500],...Object.entries(MdT.pests).map(([id,pest])=>[id,`Controle: ${pest.name}`,pest.cost])];
+    content=`${alerts.length?`<div class="mdt-supply-notice" role="status">${alerts.map(a=>`<span class="${a.missing?'critical':''}">${esc(supplyAlertText(a))}</span>`).join('')}</div>`:''}${shopCatalog(rows.map(([k,n,c])=>{const a=alerts.find(v=>v.id===k), pest=MdT.pests[k];const sick=pest?MdT.productIds.filter(pid=>MdT.products[pid].pest===k&&(p.disease[pid]||0)>0):[];return miniShopCard({name:n,art:shopItemArt(k,giIcon(SHOP_ITEM_GI[k] || PEST_GI[k] || 'saco-insumos', SHOP_BIG_CSS)),price:money.format(price(c)),status:a?(a.missing?'Estoque insuficiente':'Reserva baixa'):sick.length?'Tratamento necessário':pest?'Controle sanitário':'Suprimento',action:`onBuySupply('${k}')`,disabled:!canBuy||p.cash<price(c),detail:`<p>${esc(a?supplyAlertText(a):sick.length?`Produções afetadas: ${sick.map(pid=>MdT.products[pid].name).join(', ')}`:pest?'Controle de praga da produção correspondente.':({feed:'Repõe 12 unidades de ração.',water:'Repõe 25 unidades de água.',energy:'Repõe 35 unidades de energia.'}[k]||'Reabastece o estoque da fazenda.'))}</p>`});}))}`;
+  } else if (!manage && currentShopTab === 'equipe') {
+    content = shopCatalog(Object.values(MdT.employees).map(emp=>{const hired=p.employees.includes(emp.id);return miniShopCard({name:emp.name,art:shopItemArt(emp.id,giIcon(SHOP_ITEM_GI[emp.id] || 'farmers', SHOP_BIG_CSS)),price:`${money.format(price(emp.salary))}`,status:hired?'Contratado':'Disponível',action:`onHireEmployee('${emp.id}')`,verb:'Contratar',disabled:!canBuy||hired||p.cash<price(emp.salary),detail:`<p>${esc(emp.text)}</p><p>Alimentação: ${emp.hunger||0}/mês</p>`});}));
+  } else if (manage || currentShopTab === 'venda') {
+    // RF-056/RN-029: Produtos Especiais — receita + Cozinheira para produzir,
+    // 🏪 Serviço de Lojas (vendedorLoja) para vender; +3 pts por unidade vendida.
+    const hasCook = p.employees.includes('cozinheira');
+    const hasSeller = p.employees.includes('vendedorLoja');
+    const summary = shopSpecialSummary(p, MdT.specialProducts || []);
+    const specCard = (sp) => {
+      const owned = !!(p.recipes && p.recipes[sp.id]);
+      const prog = MdT.specialProgress(p, sp);
+      const qty = (p.specials && p.specials[sp.id]) || 0;
+      const pend = ((p.specialQueue || []).find(q => q.sid === sp.id)) || null; // RN-035: preparo em andamento
+      // RF-152 (ciclo 32): receita em chips — arte do produto, estoque real e crachá tem/falta
+      const RC = 'width:16px;height:16px'; // rev. v3.31.0/RF-159: sprites de receita/requisito 12→16 px
+      const needs = Object.entries(sp.needs).map(([pid, q]) => {
+        const have = Math.floor(p.processed[pid] ?? 0);
+        const ok = have >= q;
+        return `<span class="rcp-chip ${ok ? 'ok' : 'falta'}" title="${esc(MdT.products[pid].processedName)}: ${have}/${q} em estoque">${pIcon(pid, 'pimg-sm')}<span>×${q} ${esc(MdT.products[pid].processedName)}</span><span class="rcp-ct">(${Math.min(have, q)}/${q})</span><span class="rcp-badge">${ok ? 'tem' : 'falta'}</span></span>`;
+      }).join('<span class="rcp-plus">+</span>');
+      const reqs = [
+        sp.rounds > 0 ? [giIcon('hourglass', RC), `${sp.rounds} rodada(s) no preparo`] : [giIcon('check', RC), 'preparo imediato'],
+        (sp.maxYield ?? 1) > 1 ? [giIcon('crate', RC), `rende até ${sp.maxYield ?? 1} por vez`] : null,
+        sp.stove ? [`${giIcon('heat', RC)}${giIcon('bolt', 'width:12px;height:12px;margin-left:-2px') /* rev. v3.31.0/RF-159 */}`, `Fogão: 1 uso · ${MdT.BALANCE.SPEC_STOVE_ENERGY ?? 8} energia`] : null,
+        (sp.reqEmp && MdT.employees[sp.reqEmp]) ? [giIcon(SHOP_ITEM_GI[sp.reqEmp] || 'farmers', RC), `exige ${MdT.employees[sp.reqEmp].name}`] : null,
+      ].filter(Boolean).map(([ic, tx]) => `<span class="rcp-req">${ic}<span>${tx}</span></span>`).join('');
+      return `<div class="spec-card${owned ? '' : ' locked'}">
+        ${owned ? '' : `<span class="rcp-lock" title="Receita bloqueada — compre para habilitar">${giIcon('lock', 'width:18px;height:18px') /* rev. v3.31.0/RF-159 */}</span>`}
+        <div class="spec-art"><img src="${specialArtURL(sp.id)}" alt="${esc(sp.name)}"/></div>
+        <div class="mdt-recipe-state">${owned ? (qty > 0 ? `Em estoque: ${qty}` : pend ? 'Em preparo' : 'Receita adquirida') : 'Receita não adquirida'}</div>
+        <div style="font-size:calc(12px * var(--mdt-text-scale));font-weight:800;color:#4a3410;margin-top:6px">${esc(sp.name)}</div>
+        <div style="font-size:calc(10px * var(--mdt-text-scale));color:#5a4522">${esc(sp.text)}</div>
+        <div class="rcp-row" role="list" aria-label="receita">${needs}</div>
+        <div class="rcp-line">${giIcon('coin', 'width:16px;height:16px') /* rev. v3.31.0/RF-159 */}<span>Vende ${money.format(MdT.specialSalePrice(game,p,sp))}/un</span><span aria-hidden="true">·</span>${giIcon('star', 'width:16px;height:16px') /* rev. v3.31.0/RF-159 */}<span style="color:#5a2dbe">+${MdT.BALANCE.PTS_SPECIAL ?? 3} pts/un</span></div>
+        <div class="rcp-reqs">${reqs}</div>
+        ${pend ? `<div style="font-size:calc(10px * var(--mdt-text-scale));font-weight:800;color:#b8541a;margin-top:4px">No preparo: ×${pend.qty} · pronto em ${pend.left} rodada(s)<progress max="${pend.total||sp.rounds||1}" value="${Math.max(0,(pend.total||sp.rounds||1)-pend.left)}"></progress></div>` : ''}
+        ${owned ? `
+          <div style="display:flex;gap:5px;margin-top:7px">
+            <button class="btn btn-blue btn-sm" style="flex:1" ${!can || !prog.ready || pend ? 'disabled' : ''} onclick="onMakeSpecial('${sp.id}')">${pend ? 'No preparo…' : 'Produzir'}</button>
+            <button class="btn btn-green btn-sm" style="flex:1" ${!can || !hasSeller || qty <= 0 ? 'disabled' : ''} onclick="onSellSpecial('${sp.id}')">Vender ×${qty}<br><small>${money.format(MdT.specialSalePrice(game,p,sp) * qty)}</small></button>
+          </div>
+          ${!hasSeller ? '<div style="font-size:calc(10px * var(--mdt-text-scale));color:#6e440a /* rev. v3.29.0/RF-154 */;margin-top:3px">Contrate o Serviço de Lojas (aba Equipe) para vender.</div>' : ''}`
+        : `
+          <button class="btn btn-gold btn-sm w-full" style="margin-top:7px" ${!canBuy || !hasCook || p.cash < price(sp.recipeCost) ? 'disabled' : ''} onclick="onBuyRecipe('${sp.id}')">Comprar receita — ${money.format(price(sp.recipeCost))}</button>
+          ${!hasCook ? '<div style="font-size:calc(10px * var(--mdt-text-scale));color:#6e440a /* rev. v3.29.0/RF-154 */;margin-top:3px">Contrate a Cozinheira (aba Equipe) para habilitar.</div>' : ''}`}
+      </div>`;
+    };
+    const eligible=(MdT.specialProducts||[]).filter(sp=>!game.commerceV2||p.recipes?.[sp.id]||MdT.businesses.some(b=>p.businesses?.[b.id]&&b.recipes.includes(sp.id)));
+    const specByCat = (cid) => eligible.filter(sp=>sp.cat===cid).map(specCard).join('');
+    const cats=Object.entries(MdT.specialCategories||{}).filter(([cid])=>eligible.some(sp=>sp.cat===cid)); const currentCat=cats.some(([id])=>id===shopCommerceCat)?shopCommerceCat:(cats[0]||[])[0];
+    const specSec = `
+      <div style="grid-column:1/-1;margin-top:14px;border-top:2px dashed rgba(200,148,58,.35);padding-top:10px">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px">
+          <div style="font-family:'Fraunces',serif;font-size:calc(15px * var(--mdt-text-scale));font-weight:800;color:var(--gold-light)">${giIcon('si-cozinheira', 'width:19px;height:19px;vertical-align:-4px;margin-right:6px')}Produtos Especiais</div>
+          <div style="font-size:calc(10px * var(--mdt-text-scale));color:#b899d9">vendidos: <strong>${(p.stats && p.stats.specialSold) || 0}</strong> un · pontuação reservada para o final</div>
+        </div>
+        <section class="mdt-shop-summary" aria-label="Resumo da minha loja">
+          <div class="mdt-shop-intro"><strong>Minha loja</strong><span>Receitas, preparo e estoque em um só lugar.</span></div>
+          <div class="mdt-shop-metrics">
+            <div><span>Receitas adquiridas</span><b>${summary.recipes}/${(MdT.specialProducts || []).length}</b></div>
+            <div><span>Unidades em preparo</span><b>${summary.preparing}</b></div>
+            <div><span>Unidades em estoque</span><b>${summary.stocked}</b></div>
+            <div><span>Valor bruto do estoque</span><b>${money.format(summary.gross)}</b></div>
+          </div>
+          <div class="mdt-shop-team"><span>Cozinheira: <strong>${hasCook ? 'contratada' : 'necessária'}</strong></span><span>Serviço de Lojas: <strong>${hasSeller ? 'contratado' : 'necessário para vender'}</strong></span>${!hasCook || !hasSeller ? `<button class="btn btn-gold btn-sm" onclick="onCloseModal();onOpenModal('loja');onShopTab('equipe')">Ver equipe</button>` : ''}</div>
+        </section>
+        <div style="font-size:calc(10px * var(--mdt-text-scale));color:var(--cream-dim);margin-top:3px">Unem produtos PROCESSADOS em quitandas gourmet: produza com a Cozinheira e venda com o Serviço de Lojas. Receitas não adquiridas aparecem identificadas como bloqueadas.</div>
+        <nav class="mdt-commerce-tabs" aria-label="Categorias de receitas">${cats.map(([cid,cat])=>`<button aria-pressed="${cid===currentCat}" onclick="onCommerceCategory('${cid}')">${esc(cat.name)}</button>`).join('')}</nav>
+        ${cats.map(([cid, cat]) => `<section class="mdt-commerce-group" ${cid===currentCat?'':'hidden'}><div class="mdt-commerce-cards">${specByCat(cid)}</div></section>`).join('')}
+      </div>`;
+    if(manage)return `<section class="mdt-business"><h3>Seus estabelecimentos</h3>${MdT.businesses.filter(b=>p.businesses?.[b.id]).map(b=>`<div class="mdt-owned-business"><b>${esc(b.name)}</b> · ${p.businesses[b.id].sold||0} vendas · ${money.format(p.businesses[b.id].revenue||0)} faturados <div>${MdT.businessStatus(p,b).requirements.map(r=>`${esc(MdT.products[r.pid].name)} ${r.have}/${r.qty}`).join(' · ')}</div><div>Capital retido (20% das vendas): ${money.format(p.businesses[b.id].balance||0)} <button class="btn btn-green btn-sm" onclick="dispatch('withdrawBusiness',['${b.id}'])" ${canUse()&&p.businesses[b.id].balance>0?'':'disabled'}>Retirar saldo</button></div></div>`).join('')}${specSec}</section>`;
+    content = buildBusinessCatalog(p);
+    if(Object.keys(p.recipes||{}).length&&!Object.keys(p.businesses||{}).length)content+=`<details><summary>Receitas já adquiridas (legado)</summary>${specSec}</details>`;
+  }
+  const canHint = can ? (p.frozenTurns > 0 ? '<div class="mdt-supply-notice"><span class="critical">Compras bloqueadas: embargo judicial.</span></div>' : p.discountNext ? `<div class="mdt-supply-notice"><span>Desconto de ${Math.round(p.discountNext*100)}% na próxima compra; preços já ajustados.</span></div>` : '') : `<div style="font-size:calc(11px * var(--mdt-text-scale));color:var(--cream-muted);margin-top:6px">Produza (role o dado) para habilitar compras.</div>`;
+  // RF-055/RF-074: abas em coluna À ESQUERDA com botões trabalhados + cabeçalho com o caixa
+  // RF-134/RN-082 (v3.24.0): loja em texto puro — zero emoji/ícone nos controles
+  const shopTabs = [['producao', 'Produção', 'broto-loja'], ['equip', 'Equipamentos', 'caixa-ferramentas'], ['insumos', 'Insumos', 'saco-insumos'], ['equipe', 'Equipe', 'chapeus-equipe'], ['venda', 'Abrir Meu Comércio', 'si-lojista']]; // rev. v3.51.0/RF-200 (RN-142; T-BUG-36): as 5 abas saem SÓ da folha giH em PNG universal (era 'sprout'/giA e 'coin'/giB em WebP) // rev. v3.29.0/RF-151: sprites novos da folha H (era gear/flask/farmers do RF-142)
+  const tabName = (shopTabs.find(t => t[0] === currentShopTab) || [])[1] || '';
+  const head = `<div class="shop-head"><span class="sh-title">Loja — ${tabName}</span><span class="sh-cash">Caixa: <b>${money.format(p.cash)}</b></span></div>`;
+  return `<div class="shop-wrap">
+    <div class="shop-tabs-col">${shopTabs
+      .map(([id, lbl, ic]) => `<button class="tab-btn${currentShopTab === id ? ' active' : ''}" aria-pressed="${currentShopTab===id}" title="${lbl}" onclick="onShopTab('${id}')"> <!-- T-BUG-27 (ciclo 40): tooltip nominal por aba -->${shopTabArt36(id,ic)}<span>${lbl}</span></button>`).join('')}</div>
+    <div class="shop-main">${head}${canHint}<div class="mdt-shop-content">${content}</div></div>
+  </div>`;
+}
+
+/* ═══ RF-056: handlers dos Produtos Especiais ═══ */
+function onBuyRecipe(sid) { dispatch('buyRecipe', [sid], { sound: 'good' }); }
+function onMakeSpecial(sid) { dispatch('makeSpecial', [sid], { sound: 'good' }); }
+function onSellSpecial(sid) { dispatch('sellSpecial', [sid], { sound: 'cash' }); }
+
+// P65: o histórico de preço não guarda o agente da mudança; contextualizar sem atribuir causa inferida.
+function market65Context(pid) {
+ const p=MdT.products[pid],event=game.event||{},h=game.marketHistory?.[pid]||[],q=game.market?.[pid];
+ const last=h[h.length-1];
+ const factor=(event.priceProducts||[]).includes(pid)?event.priceFactor??1:1;
+ const fair=event.id==='feira'?1.18:1;
+ const star=(game.seasonStars||[]).includes(pid);
+ return {factor,fair,star,starMult:star?(MdT.BALANCE?.STAR_SELL??1.1):1,
+   climateFactor:p.climate?.[game.climate]??1,
+   last,lastCurrent:!!last&&last.season===game.seasonNumber&&last.round===game.round&&last.sell===q?.sell&&last.processed===q?.processed,
+   rangeRaw:[Math.round(p.baseSell*.86*factor*100)/100,Math.round(p.baseSell*1.18*factor*100)/100],
+   rangeProcessed:[Math.round(p.processedPrice*.86*factor*fair*100)/100,Math.round(p.processedPrice*1.18*factor*fair*100)/100]};
+}
+function buildCotacoes() {
+ const en=typeof lang62Current!=='undefined'&&lang62Current==='en';
+ const tr=(pt,english)=>en?english:pt;
+ const translated=name=>en&&typeof lang62Dict!=='undefined'?lang62Dict[name]||name:name;
+ const win=Math.max(1,Math.floor(Number(MdT.BALANCE?.marketWindow)||3)),left=win-((game.round-1)%win);
+ const next=Math.min(left,(game.roundsThisSeason??game.round+left)-game.round+1);
+ const fmt=new Intl.NumberFormat(en?'en-US':'pt-BR',{style:'currency',currency:'BRL',currencyDisplay:'narrowSymbol',minimumFractionDigits:2,maximumFractionDigits:2});
+ const pct=f=>((f>=1?'+':'')+Math.round((f-1)*100)+'%');
+ const event=game.event||{},weather=MdT.climates?.[game.climate];
+ const eventName=esc(translated(event.name||tr('Sem evento','No event')));
+ const weatherName=esc(translated(weather?.name||tr('Clima','Weather')));
+ const fmtRange=r=>fmt.format(r[0])+' – '+fmt.format(r[1]);
+ const cards=MdT.productIds.map(pid=>{
+   const prod=MdT.products[pid],q=game.market[pid],h=game.marketHistory?.[pid]||[];
+   if(!q)return '';
+   const c=market65Context(pid),pts=h.slice(-6).map(x=>x.sell),mx=Math.max(...pts,1);
+   const eventText=c.factor!==1?tr('Evento atual','Current event')+': '+eventName+' ('+pct(c.factor)+')':c.fair!==1?tr('Feira: +18% nos processados na revisão','Fair: +18% on processed prices at revision'):tr('Sem multiplicador de preço do evento','No event price multiplier');
+   const starText=c.star?tr('Estrela: '+pct(c.starMult)+' na venda bruta','Season star: '+pct(c.starMult)+' on raw sales'):'';
+   const climateText=c.climateFactor===1?tr('Clima neutro no rendimento-base','Neutral weather yield factor'):weatherName+': '+pct(c.climateFactor)+' '+tr('no rendimento-base','base yield');
+   const histText=c.last?tr('Última mudança registrada: T','Last recorded change: S')+c.last.season+' · R'+c.last.round:tr('Sem histórico','No history');
+   return `<article class="market65-card" data-pid="${esc(pid)}"><div class="mdt-market-prod">${pIcon(pid,'pimg-md')}<div class="market65-title"><b>${esc(translated(prod.name))}</b><small>${esc(translated(prod.unit))}</small></div></div>
+      <div class="market65-prices"><div class="market65-price"><span>${tr('Bruto','Raw')}</span><strong data-market65-price="sell">${fmt.format(q.sell)}</strong>${quoteTrend62(pid)}</div><div class="market65-price"><span>${esc(translated(prod.processedName||tr('Processado','Processed')))}</span><strong data-market65-price="processed">${fmt.format(q.processed)}</strong>${quoteTrend62(pid,'processed')}</div></div>
+      <p class="market65-context"><b>${eventText}</b>${starText?' · '+starText:''}${c.last&&!c.lastCurrent?' · '+tr('Cotação registrada em outra rodada','Quote recorded in another round'):''}</p>
+      <details><summary>${tr('Entenda a cotação e projete','Price context and projection')}</summary>
+      <p>${histText}. ${tr('A seta compara o preço com o registro anterior ou a base inicial. O histórico não informa qual efeito causou cada variação.','The arrow compares the price with the previous record or opening base. The history does not identify the cause of each movement.')}</p>
+      <p>${climateText}. ${tr('O clima altera a colheita, não a cotação diretamente. Doença, proteção, equipamento e estrelas também afetam a colheita.','Weather affects harvest, not the quote directly. Disease, protection, equipment and stars also affect harvest.')}</p>
+      ${c.star?`<p><b>${tr('Venda bruta por unidade com estrela','Raw unit sale with season star')}: ${fmt.format(q.sell*c.starMult)}</b> · ${tr('antes de bônus pessoais','before personal bonuses')}</p>`:''}
+      <p><b>${tr('Faixa hipotética de revisão com o mesmo evento','Hypothetical revision range with the same event')}</b><br>${tr('Bruto','Raw')}: ${fmtRange(c.rangeRaw)}<br>${tr('Processado','Processed')}: ${fmtRange(c.rangeProcessed)}</p>
+      <p>${tr('Cenário do sorteio de 86–118% do preço-base, com o multiplicador do evento acima. Não é promessa de preço futuro; outro evento ou carta pode mudar o valor.','Scenario from the 86–118% base price draw, with the event multiplier above. Not a future price guarantee; another event or card may change the value.')}</p>
+      <div class="market65-history"><span>${tr('Registros recentes (bruto)','Recent quotes (raw)')}</span><div class="mdt-market-bars" role="img" aria-label="${esc(pts.map(v=>fmt.format(v)).join(', ')||tr('Sem registros','No records'))}">${pts.map(v=>`<i style="height:${Math.max(3,100*v/mx)}%" title="${fmt.format(v)}"></i>`).join('')||'—'}</div></div>
+      </details></article>`;
+ }).join('');
+ return `<div class="market65-head mdt-market-head"><h3>${tr('Boletim de cotações','Market bulletin')}</h3><p><b>${eventName}</b> · ${weatherName}</p><p>${tr('Revisão geral em','General revision in')} ${next} ${tr('rodada(s). Eventos de demanda e cartas podem antecipar mudanças.','round(s). Demand events and cards can trigger earlier changes.')}</p><p>${tr('Mercado fictício do jogo. Preços por unidade comercial; venda final pode receber bônus.','Fictional game market. Prices per trading unit; final sales may receive bonuses.')}</p></div><div class="market65-grid">${cards}</div>`;
+}
+
+/* ── Inventário redesenhado (RF-017) ── */
+function buildInventario() {
+  const p = balanceHolder(); if (!p) return '<p>Balanço pessoal indisponível.</p>';
+  let totalEst = 0;
+  const stockItems = MdT.productIds.filter(pid => (p.inventory[pid] ?? 0) >= 1 || (p.processed[pid] ?? 0) >= 1);
+  const itemCard = (pid) => {
+    const prod = MdT.products[pid];
+    const raw = Math.round(p.inventory[pid] ?? 0);
+    const proc = Math.round(p.processed[pid] ?? 0);
+    const val = raw * (game.market[pid]?.sell ?? 0) + proc * (game.market[pid]?.processed ?? 0);
+    totalEst += val;
+    return `<div class="inv-item">
+      <div class="inv-item-head">${pIcon(pid, 'pimg-md')}
+        <div style="flex:1;min-width:0"><div class="inv-item-name">${prod.name}</div><div class="inv-item-sub">${prod.unit}</div></div>
+        <div class="inv-value">${money.format(val)}</div>
+      </div>
+      <div class="inv-qty-row">
+        ${raw >= 1 ? `<span class="inv-qty">bruto · ${raw}</span>` : ''}
+        ${proc >= 1 ? `<span class="inv-qty proc">${prod.processedName} · ${proc}</span>` : ''}
+      </div>
+    </div>`;
+  };
+  const section = (title, inner, right = '') => inner
+    ? `<div class="inv-section"><div class="inv-section-title"><span>${title}</span><span style="color:var(--cream-muted);font-size:calc(10px * var(--mdt-text-scale));letter-spacing:0;text-transform:none;font-family:var(--mdt-ui-font)">${right}</span></div>${inner}</div>`
+    : '';
+  // Recursos
+  const resBar = (ico, nome, v, max, col) => `<div class="res-bar-row"><span style="width:18px;text-align:center">${ico}</span><span class="res-bar-lbl">${nome}</span><div class="res-bar-track"><div class="res-bar-fill" style="width:${Math.min(100, (v / max) * 100)}%;background:${col}"></div></div><span style="width:34px;text-align:right;font-size:calc(11px * var(--mdt-text-scale));font-weight:700;color:${col}">${Math.round(v)}</span></div>`;
+  // rev. v3.43.0/RF-189 (RN-132): seção Recursos + barras ração/água/energia com sprites oficiais.
+  const ICON_SEC = 'width:16px;height:16px;vertical-align:-3px;margin-right:5px';
+  const recursos = section(`${giIcon('bolt', ICON_SEC)}Recursos`,
+    resBar(giIcon('wheat', 'width:16px;height:16px;margin:0 auto'), 'Ração', p.inventory.racao, 48, '#7fda5e') +
+    resBar(giIcon('drop', 'width:16px;height:16px;margin:0 auto'), 'Água', p.inventory.agua, 80, '#74b9ff') +
+    resBar(giIcon('bolt', 'width:16px;height:16px;margin:0 auto'), 'Energia', p.inventory.energia, 80, '#f0c060'));
+  // Estoque
+  const estoque = section(`${giIcon('crate', ICON_SEC)}Estoque (bruto + processado)`, /* rev. v3.43.0/RF-189 */ `<div class="inv-grid">${stockItems.map(itemCard).join('')}</div>`, stockItems.length ? `valor de mercado: ${money.format(totalEst)}` : 'vazio');
+  // Subprodutos
+  const bps = Object.entries(p.byproductInventory ?? {}).filter(([, v]) => v > 1);
+  const subProdutos = section(`${giIcon('egg', ICON_SEC)}Subprodutos`, /* rev. v3.43.0/RF-189 */ `<div class="inv-grid">${bps.map(([bpId, v]) => {
+    const bp = MdT.byproducts[bpId];
+    const val = Math.round(v) * bp.sellPrice;
+    return `<div class="inv-item"><div class="inv-item-head"><span style="font-size:calc(22px * var(--mdt-text-scale))">${giIcon(GI_EMOJI[bp.icon] || 'egg', 'width:22px;height:22px')}</span> <!-- rev. v3.43.0/RF-189 --><div style="flex:1"><div class="inv-item-name">${bp.name}</div><div class="inv-item-sub">${bp.unit}</div></div><div class="inv-value">${money.format(val)}</div></div><div class="inv-qty-row"><span class="inv-qty">${Math.round(v)} un.</span></div></div>`;
+  }).join('')}</div>`);
+  // Equipamentos (RF-012: vida útil visível sempre; vazio explica a regra)
+  const eqList = Object.keys(MdT.equipment).map(id=>[id,MdT.equipmentCondition(p,id).owned]).filter(([,lv])=>lv>0);
+  const eqEmpty = `<div style="font-size:calc(11px * var(--mdt-text-scale));color:var(--cream-muted)">Nenhum equipamento. Cada equipamento comprado tem vida útil de 2 a 4 temporadas — acompanhe a barra de vida útil aqui.</div>`;
+  const equipamentos = section(`${giIcon('gear', ICON_SEC)}Equipamentos`, /* rev. v3.43.0/RF-189 */ eqList.length ? `<div class="inv-grid">${eqList.map(([eid, lv]) => {
+    const item = MdT.equipment[eid];
+    const st=MdT.equipmentCondition(p,eid);
+    const lifeHtml=equipmentMeter62(st)+(st.damaged?'<small>Guardado, sem bônus até conserto na loja.</small>':'');
+    return `<div class="inv-item"><div class="inv-item-head"><span style="font-size:calc(22px * var(--mdt-text-scale))">${giIcon(SHOP_ITEM_GI[eid] || 'gear', 'width:22px;height:22px')}</span> <!-- rev. v3.43.0/RF-189 --><div style="flex:1"><div class="inv-item-name">${item.name}</div><div class="inv-item-sub">${item.monthly ? `${money.format(item.monthly)}/mês · ` : ''}${item.energyPerTurn}⚡/mês</div></div><span class="inv-qty">×${lv}</span></div>${lifeHtml}</div>`;
+  }).join('')}</div>` : eqEmpty);
+  // Equipe
+  const equipe = section(`${giIcon('farmers', ICON_SEC)}Equipe`, /* rev. v3.43.0/RF-189 */ `<div class="inv-grid">${p.employees.map(eid => {
+    const emp = MdT.employees[eid];
+    return `<div class="inv-item"><div class="inv-item-head"><span style="font-size:calc(22px * var(--mdt-text-scale))">${giIcon(SHOP_ITEM_GI[eid] || 'farmers', 'width:22px;height:22px')}</span> <!-- rev. v3.43.0/RF-189 --><div style="flex:1"><div class="inv-item-name">${emp.name}</div><div class="inv-item-sub">${emp.text}</div></div><div class="inv-value">${money.format(emp.salary)}<div class="inv-item-sub">/mês</div></div></div></div>`;
+  }).join('')}</div>`);
+  // Sanidade
+  const ctrls = Object.entries(p.pestControl).filter(([, v]) => (v ?? 0) > 0);
+  const doentes = MdT.productIds.filter(pid => (p.disease[pid] ?? 0) > 0);
+  const sanidade = section(`${giIcon('flask', ICON_SEC)}Sanidade`, /* rev. v3.43.0/RF-189 */
+    (ctrls.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">${ctrls.map(([id, v]) => `<span class="inv-qty" style="border-color:rgba(244,168,154,.4);color:#f4a89a">${pestIcon(id, 13)} ${MdT.pests[id].name} ×${v}</span>`).join('')}</div>` : '') +
+    (doentes.length ? `<div style="font-size:calc(11px * var(--mdt-text-scale));color:#ff9090">Doentes agora: ${doentes.map(pid => `<strong>${MdT.products[pid].name}</strong> (${p.disease[pid]}/6 · sem tratar ${p.neglected?.[pid] ?? 0}/${MdT.NEGLECT_LIMIT + 1})`).join(', ')}</div>` : `<div style="font-size:calc(11px * var(--mdt-text-scale));color:#a8f070">${giIcon('check', 'width:13px;height:13px;vertical-align:-2px')} Tudo saudável.</div>`));
+  const d=balanceData(p), totalLots=MdT.productIds.reduce((n,id)=>n+(p.productions[id]||0),0), mature=MdT.productIds.reduce((n,id)=>n+MdT.matureC(p,id),0);
+  const tabs=[['resumo','Resumo','chart-bar'],['rodada','Rodadas','dice'],['estoque','Estoque','crate'],['patrimonio','Patrimônio','farm'],['conquistas','Conquistas','star']];
+  const header=`<div class="mdt-balance-title">${avatarHTML(p,'av-md')}<div><h2>${esc(p.name)}</h2><p>Balanço pessoal · temporada ${game.seasonNumber} · rodada ${game.round}</p></div></div><div class="mdt-balance-tabs" role="group" aria-label="Seções do inventário">${tabs.map(([id,n,ico])=>`<button class="btn btn-ghost btn-sm" data-inv-tab="${id}" aria-pressed="${id===inventoryTab}" onclick="onInventoryTab('${id}')">${giIcon(ico)} ${n}</button>`).join('')}</div>`;
+  const fin=`<div class="mdt-balance-grid">${balanceMetric('Caixa',money.format(p.cash),p.cash<0?'negative':'positive')}${balanceMetric('Receita acumulada',money.format(p.revenue))}${balanceMetric('Despesas acumuladas',money.format(p.expenses))}${balanceMetric('Lucro acumulado',money.format(d.profit),d.profit<0?'negative':'positive')}${balanceMetric('Cofre',money.format(d.bank.saved||0))}${balanceMetric('Valor do estoque (bruto + processado)',money.format(d.stock))}${balanceMetric('Investimentos em bolsa',money.format(d.portfolio))}${balanceMetric('Créditos a receber',money.format(d.receivable))}${balanceMetric('Empréstimos a pagar',money.format((d.bank.loan?.leftAmount||0)+d.owed))}${p.recovery68?balanceMetric(recovery68Text('Dívida de recuperação','Recovery debt'),money.format(MdT.recoveryRemaining68(p)),MdT.recoveryRemaining68(p)?'negative':''):''}${balanceMetric('Acerto previsto da temporada',money.format(d.forecast))}${balanceMetric('Dívida tributária',money.format(d.tax.debt||0),d.tax.debt?'negative':'')}${balanceMetric('Tributos pagos (sem cartas)',money.format(d.tax.paid||0))}${balanceMetric('Imposto sobre cartas',money.format(d.tax.cardPaid||0))}${balanceMetric('Última multa fiscal',money.format(d.tax.lastSeason?.fine||0))}</div>${d.tax.debt?`<button class="btn btn-gold btn-sm" onclick="onPayTaxDebt()" ${canUse()&&p.cash>0?'':'disabled'}>Pagar conta tributária</button>`:''}`;
+  const specialStock=(MdT.specialProducts||[]).filter(sp=>p.recipes?.[sp.id]||p.specials?.[sp.id]||(p.specialQueue||[]).some(q=>q.sid===sp.id)).map(sp=>{const q=(p.specialQueue||[]).find(q=>q.sid===sp.id),qty=p.specials?.[sp.id]||0;return `<div class="inv-item"><div class="inv-item-head"><img src="${specialArtURL(sp.id)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:7px"><div><div class="inv-item-name">${esc(sp.name)}</div><div class="inv-item-sub">${qty} pronto(s) · ${p.recipes?.[sp.id]?'receita adquirida':'sem receita'}</div></div></div>${q?`<div>${q.qty} em preparo · ${q.left} rodada(s)</div><progress max="${Math.max(1,q.total)}" value="${Math.max(0,q.total-q.left)}"></progress>`:''}</div>`;}).join('');
+  const score=game.gameOver&&p.finalDetail?p.finalDetail:MdT.finalDetail(p), names={harvests:'Colheitas',cures:'Tratamentos',cardsBD:'Cartas de bônus e defesa',cardsMS:'Cartas de mercado e sabotagem',missions:'Missões',special:'Produtos especiais',business:'Comércios',recovery:recovery68Text('Recuperação pendente','Unpaid recovery')};
+  const fiscal=MdT.seasonTaxQuote(game,p,true),lastFiscal=d.tax.lastSeason;
+  const fiscalPanel=`<section class="mdt-balance-section"><h3>Tributação da temporada</h3><div class="mdt-balance-grid">${balanceMetric('Ativos financeiros atuais',money.format(fiscal.assets.total))}${balanceMetric('Lucro fiscal da temporada',money.format(fiscal.profit))}${balanceMetric('Antecipações apuradas',money.format(fiscal.advance))}${balanceMetric('Acerto estimado',money.format(game.gameOver?0:fiscal.remaining))}</div><p>Apuração progressiva sobre lucro líquido e 10% dos ativos financeiros. Antecipações de 3% abatidas no fechamento; 2% de multa por temporada em atraso e 1% de juros por fechamento sobre dívida vencida. Cofre não debitado automaticamente.</p>${lastFiscal?`<p>Última temporada: imposto ${money.format(lastFiscal.due)} · restituição ${money.format(lastFiscal.refund||0)} · multa ${money.format(lastFiscal.fine||0)}.</p>`:''}</section>`;
+  const panes={resumo:`<section class="mdt-balance-section"><h3>Financeiro acumulado</h3>${fin}</section>${fiscalPanel}<section class="mdt-balance-section"><h3>Visão da fazenda</h3><div class="mdt-balance-grid">${balanceMetric('Lotes maduros',mature+'/'+totalLots)}${balanceMetric('Funcionários',p.employees.length)}${balanceMetric('Comércios',Object.keys(p.businesses||{}).length)}${game.gameOver?balanceMetric('Conquistas',score.total+' pts'):''}</div>${recursos}<p>Acompanhe a vida útil dos equipamentos na aba Patrimônio.</p></section>`,rodada:inventoryRoundReport(p,d),estoque:`${recursos}${estoque||'<p>Estoque vazio.</p>'}<div class="inv-total"><b>Valor de mercado do estoque bruto + processado</b><strong>${money.format(d.stock)}</strong></div>${subProdutos}${section('Receitas e produtos especiais',`<div class="inv-grid">${specialStock||'Nenhuma receita ou produto especial.'}</div>`)}`,patrimonio:`<section class="mdt-balance-section"><h3>Estrutura produtiva</h3><div class="inv-grid">${MdT.productIds.filter(id=>p.productions[id]>0).map(id=>`<div class="inv-item">${pIcon(id,'pimg-md')} <b>${esc(MdT.products[id].name)}</b> · ${p.productions[id]} lotes · ${MdT.matureC(p,id)} maduros</div>`).join('')||'Sem lotes.'}</div></section>${equipamentos}${equipe}${sanidade}<section class="mdt-balance-section"><h3>Negócios e ativos financeiros</h3><div class="mdt-balance-grid">${balanceMetric('Comércios',Object.keys(p.businesses||{}).length)}${balanceMetric('Cofre',money.format(d.bank.saved||0))}${balanceMetric('Bolsa',money.format(d.portfolio))}</div><button class="btn btn-ghost btn-sm" onclick="onCloseModal();onBank(true)">Abrir banco</button></section>`,conquistas:`<section class="mdt-balance-section"><h3>${game.gameOver?'Pontuação oficial: '+score.total+' pts':'Seu diário de conquistas'}</h3>${game.gameOver?`<div class="mdt-balance-grid">${Object.entries(score.cats).map(([k,v])=>balanceMetric(names[k]||k,v+' pts')).join('')}</div>`:''}<p class="m64-row"><b>Missão</b><span class="m64-copy">${esc(p.mission?.name||'—')}</span><span>${MdT.evalMission(p)?'Meta atingida':'Em andamento'}</span></p>${p.missionJourney69?mission69Achievements(p):mission65Details(p)}</section>`};
+  return header+`<div class="mdt-inventory-content" data-inventory-pane="${inventoryTab}">${panes[inventoryTab]}</div>`;
+}
+
+function buildStatus() {
+  const totals=game.players.map(p=>game.gameOver?finalInfo(p).total:0);
+  const hasPts=game.gameOver;
+  const medalOf={};
+  const order=game.players.map((_,i)=>i).sort((a,b)=>totals[b]-totals[a]||a-b);
+  if(hasPts)order.slice(0,3).forEach((seat,r)=>medalOf[seat]=r);
+  const medalNote='';
+  return medalNote + '<div class="st-grid"> <!-- rev. v3.35.0/RF-169 (RN-112): status horizontal 4+4, textos e retratos maiores -->' + game.players.map((p, idx) => {
+    const profit = p.revenue - p.expenses;
+    const missionDone = MdT.evalMission(p);
+    const avSrc = PAINTED_PRESETS[p.avatar] || IA_PAINT[p.iaIcon]; // RF-169: retrato pintado 40 px
+    return `<div class="st-card">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:9px;flex-wrap:wrap">
+        ${avSrc ? `<img class="st-av" src="${avSrc}" alt=""/>` : `<span style="font-size:calc(26px * var(--mdt-text-scale))">${p.iaIcon ?? '👤'}</span>`}
+        <span class="st-name">${medalOf[idx] != null ? medalSVG(medalOf[idx], 30) + ' ' : ''}${esc(p.name)}${hasPts ? ` <span style="font-size:calc(11px * var(--mdt-text-scale));color:#9fb6d4;font-weight:400">· ${totals[idx]} pts</span>` : ''}</span>
+        <span class="st-cash">${money.format(p.cash)}</span>
+        <span style="color:var(--cream-dim);font-size:calc(11px * var(--mdt-text-scale))">Receita: ${money.format(p.revenue)} · Lucro: ${money.format(profit)}</span>
+      </div>
+      <div style="font-size:calc(12px * var(--mdt-text-scale));color:#b899d9;margin-bottom:6px"><div class="m64-row"><strong class="m64-copy">${esc(p.mission.name)}</strong><span>${missionDone ? '✓' : '⏳'}</span></div>${mission65Overview(p)}</div>
+    </div>`;
+  }).join('') + '</div>';
+}
+/* ── Card informativo sobre estações (RF-016) ── */
+let seasonNotebookTab='atual';
+function seasonImage(climate,event){
+  const effect={chuvas:'weatherRain',seca:'sabotage'}[climate];
+  const url=effect&&hasAssets()&&ASSETS.CARD_PAINTINGS?.[effect];
+  return url?`<img src="${url}" alt="${esc(MdT.climates[climate]?.name||'Clima')}"/>`:clIcon(climate,100);
+}
+function notebookEventImage(ev){
+ const id=({boiChina:'boi',leite:'vacaLeite',laranja:'laranja',graos:'soja',geada:'cafe',aviaria:'frango',ferrugem:'soja'})[ev.id];
+ const effect=({feira:'market',seca:'sabotage',energia:'energyCredit'})[ev.id];
+ const url=effect&&hasAssets()&&ASSETS.CARD_PAINTINGS?.[effect];
+ return id?pIcon(id,'pimg-lg'):url?`<img src="${url}" alt=""/>`:evIcon(ev,84);
+}
+function onSeasonNotebookTab(tab){if(!['atual','guia'].includes(tab)||currentModal!=='estacoes')return;seasonNotebookTab=tab;const el=$('modal-body');el.innerHTML=giReplace(buildEstacoes());el.scrollTop=0;el.querySelector?.(`[data-season-tab="${tab}"]`)?.focus({preventScroll:true});}
+function buildEstacoes(){
+  const ev=game.event||{}, cl=MdT.climates[game.climate],stars=(game.seasonStars||[]).filter(id=>MdT.products[id]);
+  const tabs=`<nav class="mdt-notebook-tabs" aria-label="Conteúdo do caderno"><button type="button" data-season-tab="atual" aria-pressed="${seasonNotebookTab==='atual'}" onclick="onSeasonNotebookTab('atual')">Rodada atual</button><button type="button" data-season-tab="guia" aria-pressed="${seasonNotebookTab==='guia'}" onclick="onSeasonNotebookTab('guia')">Guia de clima e eventos</button></nav>`;
+  if(seasonNotebookTab==='guia')return tabs+`<div class="mdt-notebook-guide">${buildEstacoesGuide()}</div>`;
+  const pct=f=>`${f>1?'+':''}${Math.round((f-1)*100)}%`;
+  const climateEffects=MdT.productIds.map(id=>({id,f:MdT.products[id].climate?.[game.climate]??1}));
+  const favorable=climateEffects.filter(x=>x.f>1),risk=climateEffects.filter(x=>x.f<1&&!stars.includes(x.id));
+  const eventTargets=MdT.productIds.filter(id=>{const p=MdT.products[id];return ev.targetProduct===id||ev.targetKind===p.kind||ev.targetPest===p.pest;});
+  const priceIds=(ev.priceProducts||[]).filter(id=>MdT.products[id]);
+  const line=x=>`<span class="mdt-notebook-product">${pIcon(x.id,'pimg-sm')} ${esc(MdT.products[x.id].name)} <b>${pct(x.f)}</b></span>`;
+  const cells=Array.from({length:game.roundsThisSeason||MdT.ROUNDS_PER_SEASON},(_,i)=>`<span class="${i+1===game.round?'now':i+1<game.round?'done':''}">${i+1}</span>`).join('');
+  return tabs+`<div class="mdt-notebook-meta"><b>Temporada ${game.seasonNumber}/${game.totalSeasons} · Rodada ${game.round}/${game.roundsThisSeason||MdT.ROUNDS_PER_SEASON}</b><div class="mdt-notebook-rounds">${cells}</div></div><section class="mdt-notebook-hero"><div class="mdt-notebook-weather">${seasonImage(game.climate,ev)}</div><div><h2>${esc(cl.name)}${ev.name?' — '+esc(ev.name):''}</h2><p>${esc(cl.text)}</p><p>${esc(ev.text||'Nenhum evento ativo.')}</p></div><div class="mdt-notebook-event-art" title="${esc(ev.name||'Evento')}">${notebookEventImage(ev)}</div></section><section class="mdt-notebook-stars"><h3>${giIcon('star')} Estrelas da estação</h3><div class="mdt-notebook-star-grid">${stars.map(id=>`<article>${pIcon(id,'pimg-lg')}<b>${esc(MdT.products[id].name)}</b><small>Imunes a efeitos negativos · +${Math.round(((MdT.BALANCE.STAR_YIELD??1.04)-1)*100)}% produção · +${Math.round(((MdT.BALANCE.STAR_SELL??1.10)-1)*100)}% venda bruta</small></article>`).join('')||'<p>Nenhuma estrela nesta temporada.</p>'}</div></section><div class="mdt-notebook-effects"><section class="mdt-notebook-good"><h3>${giIcon('sprout')} Bônus e oportunidades</h3><p>Rendimento base pelo clima:</p><div class="mdt-notebook-product-list">${favorable.map(line).join('')||'Sem bônus climáticos.'}</div>${priceIds.length?`<p><b>Preço do evento (${pct(ev.priceFactor||1)}):</b> ${priceIds.map(id=>esc(MdT.products[id].name)).join(', ')}</p>`:''}${ev.tone==='good'?`<p>${esc(ev.text||'')}</p>`:''}</section><section class="mdt-notebook-risk"><h3>${giIcon('warn')} Atenção e riscos</h3><p>Redução base pelo clima (exceto estrelas):</p><div class="mdt-notebook-product-list">${risk.map(line).join('')||'Sem reduções climáticas para não estrelas.'}</div>${ev.tone==='bad'?`<p>${esc(ev.text||'')}${eventTargets.length&&ev.yieldFactor?` · rendimento do evento ${pct(ev.yieldFactor)}`:''}</p>`:''}</section></div><p class="mdt-notebook-foot">Valores de referência do motor, antes de equipamentos, funcionários, pragas, imunidade e outros modificadores. As estrelas ignoram efeitos negativos de clima/evento, mas continuam sujeitas à própria sanidade.</p>`;
+}
+function buildEstacoesGuide() {

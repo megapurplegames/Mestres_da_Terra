@@ -1,0 +1,500 @@
+    const s=attackState(p); if(s.season!==game.seasonNumber){s.season=game.seasonNumber;s.counts={};}
+    if(closing)s.pending=s.pending.filter(x=>x.kind!=='instant');
+    s.pending=s.pending.filter(x=>x.kind==='instant'||x.kind==='freeze'&&p.frozenTurns>0||x.kind==='disease'&&p.disease[x.pid]>0);
+    if(s.armed&&!s.pending.length&&s.immuneThrough<game.seasonNumber){
+      s.immuneThrough=game.seasonNumber+(game.round===game.roundsThisSeason?1:0);s.armed=false;
+      appendLog(game,`${p.name} recebeu imunidade a sabotagens direcionadas até a temporada ${s.immuneThrough}.`,'success');
+    }
+    return s;
+  }
+  function cardTargetStatus(game,p,card,target){
+    if(!target||!card||!p)return fail('Escolha um jogador válido.');
+    if(cardIsAttack(card)&&target.id===p.id)return fail('Escolha um adversário.');
+    const missing=cardProducts(card).some(pid=>!(target.productions?.[pid]>0));
+    if(missing)return fail('Alvo indisponível.');
+    // Praga genérica precisa de pelo menos uma produção; proteção/seguro ainda podem bloquear
+    // o efeito, mas continuam alvos legítimos se houver produção.
+    if(card.effect==='pestCurse'&&!productIds.some(pid=>target.productions?.[pid]>0))return fail('Alvo indisponível.');
+    if(cardIsAttack(card)&&card.rarity!=='lendario'){
+      const s=target.cardDefense||{season:0,counts:{},immuneThrough:0,pending:[]};
+      const hasPending=(s.pending||[]).some(x=>x.kind==='instant'||x.kind==='freeze'&&target.frozenTurns>0||x.kind==='disease'&&target.disease?.[x.pid]>0);
+      if(s.immuneThrough>=game.seasonNumber||(s.armed&&!hasPending&&s.immuneThrough<game.seasonNumber))return fail('Jogador imune a sabotagens direcionadas nesta temporada.');
+      if(s.season===game.seasonNumber&&(s.counts[p.id]||0)>=3)return fail('Limite de três sabotagens por adversário nesta temporada.');
+    }
+    return ok();
+  }
+  function registerCardAttack(game,p,target,card,before){
+    if(!cardIsAttack(card)||card.rarity==='lendario')return;
+    const s=refreshAttackImmunity(game,target);s.counts[p.id]=(s.counts[p.id]||0)+1;if(s.counts[p.id]>=3)s.armed=true;
+    for(const pid of productIds)if(target.disease[pid]>(before.disease[pid]||0))s.pending.push({kind:'disease',pid});
+    if(target.frozenTurns>before.frozen)s.pending.push({kind:'freeze'});
+    refreshAttackImmunity(game,target);
+  }
+  /** Ações expostas a clientes online (servidor valida o nome antes de chamar). */
+  const PUBLIC_ACTIONS = [
+    'rollDice', 'endTurn', 'buyProduction', 'buyEquipment', 'buySupply', 'hireEmployee',
+    'sellStock', 'sellAllProcessed', 'processStock', 'treatDisease', 'buyCard', 'playCard',
+    'bankDeposit', 'bankWithdraw', 'bankLoan', 'bankBuyStock', 'bankSellStock', // RF-053
+    'loanRequest', 'loanAnswer', 'loanCancel',                                 // RF-094…RF-096 (RN-046)
+    'buyRecipe', 'makeSpecial', 'sellSpecial', 'buyBusiness', 'withdrawBusiness', 'payTaxDebt', // RF-056 / gestão rural
+  ];
+
+  // ── Utilidades ──────────────────────────────────────────────
+  let uidCounter = 0;
+  let demoUidScope=null;
+  const uid = () => demoUidScope ? `demo-${++demoUidScope.count}-${Math.floor(demoUidScope.rng()*1e9)}` : `e${++uidCounter}-${Math.floor(Math.random() * 1e9)}`;
+  // P41: somente operações síncronas de demonstração; não toca a sequência real.
+  function withDemoIds(seed,fn){const prev=demoUidScope;demoUidScope={count:0,rng:mulberry32(seed)};try{return fn();}finally{demoUidScope=prev;}}
+  /** RNG com semente (mulberry32) para testes determinísticos. */
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const emptyRecord = (keys, v = 0) => Object.fromEntries(keys.map(k => [k, v]));
+  const emptyAges = () => Object.fromEntries(productIds.map(p => [p, []]));
+  const ok = (extra) => Object.assign({ ok: true }, extra);
+  const fail = (reason) => ({ ok: false, reason });
+
+  // ── Sorteios ────────────────────────────────────────────────
+  function randomClimate(round) {
+    const s = ['chuvas', 'chuvas', 'seca', 'calor', 'seca', 'frio', 'chuvas', 'calor', 'seca', 'frio'];
+    return s[(round - 1) % s.length];
+  }
+  function drawEvent(round, rng) {
+    const c = randomClimate(round);
+    const ce = c === 'seca' ? eventDeck.find(e => e.id === 'seca') : c === 'frio' ? eventDeck.find(e => e.id === 'geada') : null;
+    return (rng() < 0.35 && ce) ? ce : eventDeck[Math.floor(rng() * eventDeck.length)];
+  }
+  function cardInstance(def){return {...def,uid:uid()};}
+  function drawCard(rng,weights=CARD_PACKS[0].weights,cap=false,forced=null) {
+    const pools=CARD_RARITIES.map(r=>cardDeck.filter(c=>c.rarity===r));
+    if(forced && !pools[CARD_RARITIES.indexOf(forced)]?.length)throw new Error('Raridade garantida indisponível.');
+    if(forced){const pool=pools[CARD_RARITIES.indexOf(forced)];return cardInstance(pool[Math.floor(rng()*pool.length)]);}
+    const w=weights.map((v,i)=>pools[i].length&&!(cap&&i===4)?v:0),total=w.reduce((a,b)=>a+b,0);
+    if(!total)throw new Error('Baralho sem raridades disponíveis.');
+    let roll=rng()*total, i=0;while(i<w.length-1 && roll>=w[i])roll-=w[i++];
+    const pool=pools[i];return cardInstance(pool[Math.floor(rng()*pool.length)]);
+  }
+  function drawPack(rng,id){const pack=cardPack(id);if(!pack)throw new Error('Pacote inválido');
+    const cards=[];let legends=0;
+    for(let i=0;i<pack.qty;i++){const c=drawCard(rng,pack.weights,legends>=3,i===0&&pack.guarantee?'epico':null);cards.push(c);if(c.rarity==='lendario')legends++;}
+    return cards;
+  }
+  function generateMarket(event, rng) {
+    return Object.fromEntries(productIds.map(pid => {
+      const p = products[pid];
+      let f = 0.86 + rng() * 0.32;
+      if ((event.priceProducts || []).includes(pid)) f *= (event.priceFactor ?? 1);
+      return [pid, {
+        sell: Math.round(p.baseSell * f * 100) / 100,
+        processed: Math.round(p.processedPrice * f * (event.id === 'feira' ? 1.18 : 1) * 100) / 100,
+      }];
+    }));
+  }
+  // ── RF-053 e / RN-027: bolsa de valores — passeio aleatório com momentum ──
+  /** Semeia (boot) ou roda (round) os preços das ações dentro de market.stocks. */
+  function rollStocks(market, rand, boot = false) {
+    if (!market.stocks) {
+      market.stocks = Object.fromEntries(stocks.map(s => [s.id, { price: s.base, prev: s.base, trend: 0 }]));
+      if (boot) { // varia a abertura para cada partida nascer diferente
+        stocks.forEach(s => { const q = market.stocks[s.id]; q.price = Math.max(B.STOCK_FLOOR ?? 1, Math.round(q.price * (1 + (rand() * 2 - 1) * s.vol) * 100) / 100); q.prev = q.price; });
+      }
+      return;
+    }
+    stocks.forEach(s => {
+      const q = market.stocks[s.id];
+      const shock = (rand() * 2 - 1) * s.vol;
+      q.trend = (q.trend || 0) * 0.55 + shock;
+      const drift = q.trend * 0.6 + shock * 0.7 - 0.002; // momentum + leve viés de baixa (risco real)
+      q.prev = q.price;
+      q.price = Math.max(B.STOCK_FLOOR ?? 1, Math.round(q.price * (1 + drift) * 100) / 100);
+    });
+  }
+  const isStar = (game, pid) => (game.seasonStars || []).includes(pid);
+
+  // ── Construção de estado ────────────────────────────────────
+  function blankPlayer(id, name, role, mission, iaIcon) {
+    return {
+      id, name, role, iaIcon: iaIcon ?? null, cash: START_CASH,
+      productions: emptyRecord(productIds), ages: emptyAges(), disease: emptyRecord(productIds),
+      inventory: { ...emptyRecord(productIds), racao: 0, energia: 0, agua: 0 },
+      processed: {}, processedTypes: {}, processedSales: 0, byproductInventory: {},
+      equipment: {}, employees: [], pestControl: {}, hand: [],
+      mission, marketBoost: false, marketBoost25: false, disasterShield: false,
+      boostTurns: 0, tempBoosts: [], vetFreeTurns: 0,
+      tariffTurns: 0, salaryFreeTurns: 0, mealFreeTurns: 0, procBoostTurns: 0,
+      climateShieldTurns: 0, discountNext: null, frozenTurns: 0,
+      neglected: emptyRecord(productIds), treatedThisTurn: {},
+      protect: {}, // RN-015: pid → rodadas restantes de imunidade após tratar
+      seasonFeedDeficit: false, revenue: 0, expenses: 0, seasonRevenue: 0, seasonExpenses: 0,
+      scoreHistory: [], finalScore: null, negStreak: {},
+      // v3.4.0 — conquistas da contagem final (RN-024)
+      stats: { harvests: 0, cures: 0, cards: { bonus: 0, defesa: 0, mercado: 0, sabotagem: 0 }, missionPoints: 0, missionCount: 0, specialSold: 0, specialPts: 0 },
+      // v3.4.0 — banco (RN-027): cofre, empréstimo e carteira de ações
+      bank: { saved: 0, loan: null, stocks: {} },
+      // v3.4.0 — Produtos Especiais (RN-029): receitas compradas e estoque pronto
+      recipes: {}, specials: {}, businesses: {}, tax: { debt: 0, assessedRevenue: 0, paid: 0, last: null },
+      // v3.6.0 — fila de produção especial (RN-035) e usos de equipamentos como o Fogão (RN-036)
+      specialQueue: [], equipUses: {}, equipCapacity: {}, equipmentDamaged: {},
+      // v3.4.0 — Saci / Bobo da Corte (RN-020; nome novo RF-124)
+      jesterStreak: 0, jesterSeen: false,
+    };
+  }
+  function starterPack(p, idx) {
+    const packs = [
+      ['milho', 'frango'], ['soja', 'vacaLeite'], ['cafe', 'abelha'], ['cana', 'porco'],
+      ['arroz', 'tilapia'], ['tomate', 'cabra'], ['laranja', 'ovelha'], ['mandioca', 'boi'],
+    ];
+    packs[idx % packs.length].forEach(pid => addLot(p, pid, (productTiming[pid] ?? {}).first ?? 2)); // lotes maduros (RN-004)
+    p.inventory.racao = 12; p.inventory.energia = 25; p.inventory.agua = 30;
+  }
+  /**
+   * Cria a partida.
+   * config = { totalSeasons: 1–20, seats: [{name, role:'human'|'bot'}] } — até 8 assentos;
+   * assentos não informados viram bots. rng opcional (padrão Math.random).
+   */
+  function createGame(config, rng) {
+    const rand = rng || Math.random;
+    const totalSeasons = Math.min(20, Math.max(1, config.totalSeasons | 0 || 1)); // RN-003 (v3.2.0): até 20 temporadas
+    const seats = (config.seats || []).slice(0, 8);
+    const db = typeof config.diceBonus === 'string' && config.diceBonus.trim() ? Number(config.diceBonus) : config.diceBonus;
+    const ms = [...missions].sort(() => rand() - 0.5);
+    const event = drawEvent(1, rand);
+    const game = {
+      seasonNumber: 1, totalSeasons, round: 1, activePlayer: 0,
+      climate: randomClimate(1), event, market: generateMarket(event, rand),
+      hasRolled: false, lastRoll: null, gameOver: false, taxRate: 0.03, commerceV2: config.commerceV2 !== false, localMarket69:config.localMarket69===true, marketHistory: {}, localRecovery68:config.localRecovery68===true,
+      players: [], logs: [], noticeSession: uid(), lastSeasonScores: null, rng: rand,
+      // RF-022: configurações da sala (Configurar Sala)
+      roundSeconds: Math.min(300, Math.max(15, config.roundSeconds | 0 || 140)), // RN-056: padrão 140 s, faixa 15–300
+      diceBonus: Math.min(10000, Math.max(0, Number.isFinite(db) ? Math.trunc(db) : DICE_BONUS)),
+      rulesOpen: null, // RF-029: {by, name} enquanto as regras estiverem abertas (pausa total)
+      // v3.4.0 — RN-023 a/RN-022/RN-025: duração variável, estrelas e ordem por pontos
+      roundsThisSeason: null, seasonStars: [], turnOrder: seats.map((_, i) => i),
+      // v3.12.0 — RF-094…RF-096/RN-046: empréstimo entre jogadores (pedidos pendentes e contratos ativos)
+      loans: { seq: 1, requests: [], list: [] },
+    };
+    for (let i = 0; i < 8; i++) {
+      const seat = seats[i];
+      const role = seat ? seat.role : 'bot';
+      const name = seat ? (seat.name || `Jogador ${i + 1}`) : iaNames[i % iaNames.length];
+      const p = blankPlayer(i, name, role, ms[i % ms.length], role === 'bot' ? iaIcons[i % iaIcons.length] : null);
+      if (role === 'bot') aiInit(p); // RN-076 (v3.24.0): toda IA nasce com uma persona
+      if (seat && seat.avatar) { p.avatar = seat.avatar; p.gender = seat.gender || null; } // RF-047/RF-070: perfil viaja com o assento
+      p.hand = [drawCard(rand), drawCard(rand)];
+      starterPack(p, i);
+      if(config.localMission69===true)mission69Init(p);
+      game.players.push(p);
+    }
+    while (game.turnOrder.length < 8) game.turnOrder.push(game.turnOrder.length);
+    rollStocks(game.market, rand, true); // RF-053 e: bolsa nasce com a mesa
+    startSeason(game, true); recordSeasonEvent(game);             // RN-023 a/RN-022: sorteia 3–4 rodadas e as estrelas da temporada 1
+    appendLog(game, `🌍 Clima: ${climates[game.climate].name}. Evento: ${game.event.name}.`, game.event.tone === 'good' ? 'success' : 'danger');
+    recordMarket(game);
+    return game;
+  }
+  // ── RN-023 a / RN-022: início de temporada — duração 3–4 rodadas + estrelas ──
+  function pickSeasonRounds(game) { return SEASON_MIN_ROUNDS + Math.floor(game.rng() * (SEASON_MAX_ROUNDS - SEASON_MIN_ROUNDS + 1)); }
+  function pickSeasonStars(game) {
+    const pool = [...productIds].sort(() => game.rng() - 0.5);
+    return pool.slice(0, Math.max(1, Math.min(SEASON_STARS, pool.length)));
+  }
+  function startSeason(game, first = false) {
+    game.roundsThisSeason = pickSeasonRounds(game);
+    const news=newspaperData(game);for(const p of game.players)news.lastOfficial[p.id]=finalDetail(p).total;
+    game.seasonStars = pickSeasonStars(game);
+    const stars = game.seasonStars.map(pid => `${products[pid].icon} ${products[pid].name}`).join(', ');
+    appendLog(game, `🌾 Temporada ${game.seasonNumber} iniciada (${game.roundsThisSeason} rodadas)! ${first ? 'Boa sorte, fazendeiros! ' : ''}⭐ Estrelas da estação: ${stars} — imunes aos efeitos negativos da estação, +${Math.round((STAR_SELL - 1) * 100)}% ouro e +${Math.round((STAR_YIELD - 1) * 100)}% produção.`, 'success');
+  }
+
+  // ── Acessores ───────────────────────────────────────────────
+  const active = (game) => game.players[game.activePlayer];
+  const canAct = (game) => !!game && !game.gameOver && game.hasRolled && !game.rulesOpen;
+  const rulesGuard = (game) => (game.rulesOpen ? fail(`Jogo em pausa: ${game.rulesOpen.name} abriu as regras.`) : null);
+  function cntKind(p, k) { return productIds.reduce((s, pid) => s + (products[pid].kind === k ? p.productions[pid] : 0), 0); }
+  function distProd(p) { return productIds.filter(pid => p.productions[pid] > 0).length; }
+  /** Nível de equipamento tolerante ao formato legado (número) e ao novo ({lv, life}). */
+  function eqLv(p, id) { const e = p.equipment[id]; if (e == null) return 0; return typeof e === 'number' ? e : (e.lv ?? 0); }
+  /** Vida útil restante (temporadas) ou null para formato legado. */
+  function eqLife(p, id) { const e = p.equipment[id]; if (e && typeof e === 'object') return e.life ?? null; return null; }
+  /** RN-036: usos restantes de equipamentos por uso (ex.: Fogão). Sem o registro, 0. */
+  function eqUsesLeft(p, id) { return (p.equipUses && p.equipUses[id]) || 0; }
+  /** Entradas [eid, lv] normalizadas dos equipamentos possuídos. */
+  function eqOwned(p) { return Object.keys(p.equipment).map(id => [id, eqLv(p, id)]).filter(([, lv]) => lv > 0); }
+  // P62: a peça quebrada fica guardada sem bônus de produção/manutenção.
+  // Os campos p.equipment/p.equipUses conservam o significado histórico.
+  function equipmentCondition(p, eid) {
+    const item=equipment[eid]; if(!p||!item)return null;
+    const live=eqLv(p,eid),damaged=Math.max(0,Number(p.equipmentDamaged?.[eid])||0);
+    const owned=live||damaged, usable=item.usesLife?Math.max(0,eqUsesLeft(p,eid)):Math.max(0,eqLife(p,eid)??item.seasonsLife??2);
+    const normal=item.usesLife??item.seasonsLife??2;
+    const remaining=owned&&live?usable:0,unit=item.usesLife?'usos':'temporadas';
+    // Em saves antigos não conhecemos a capacidade histórica: usamos pelo menos a capacidade nominal.
+    const max=item.usesLife?Math.max(normal,remaining,Number(p.equipCapacity?.[eid])||0):normal;
+    return {owned, remaining, max, unit, normal, damaged:!!owned&&!remaining, worn:!!owned&&remaining<normal};
+  }
+  function archiveWornEquipment(p,eid,lv){
+    delete p.equipment[eid];
+    if(eid==='ferramentas')return; // o conjunto de ferramentas é consumível de reparo; não se autorrepara.
+    (p.equipmentDamaged ||= {})[eid]=Math.max(1,lv||1);
+  }
+  function repairEquipment(game,eid){
+    const p=active(game),item=equipment[eid],st=equipmentCondition(p,eid);
+    if(!item||eid==='ferramentas')return fail('Equipamento não reparável com Ferramentas.');
+    if(!canAct(game))return fail('Produza (role o dado) antes de reparar.');
+    if(!st?.owned||!st.worn)return fail('O equipamento não precisa de reparo.');
+    const tools=eqLv(p,'ferramentas');
+    if(tools<1||eqLife(p,'ferramentas')===0)return fail('Compre Ferramentas na loja para reparar.');
+    // Um conjunto comprado é consumido por reparo. Sem dinheiro debitado novamente.
+    if(tools===1) delete p.equipment.ferramentas;
+    else p.equipment.ferramentas={lv:tools-1,life:eqLife(p,'ferramentas')??equipment.ferramentas.seasonsLife};
+    p.equipment[eid]={lv:st.owned,life:item.usesLife?null:item.seasonsLife??2};
+    if(item.usesLife){
+      (p.equipUses ||= {})[eid]=item.usesLife;
+      (p.equipCapacity ||= {})[eid]=item.usesLife;
+    }
+    if(p.equipmentDamaged)delete p.equipmentDamaged[eid];
+    appendLog(game,`${p.name} reparou ${item.name} com 1 conjunto de Ferramentas. Durabilidade restaurada.`,'success');
+    return ok({eid,remaining:item.usesLife??item.seasonsLife??2});
+  }
+  function hasEmp(p, id) { return p.employees.includes(id); }
+  function lotAges(p, pid) { return p.ages[pid] ?? []; }
+  function matureC(p, pid) { const t = productTiming[pid] ?? {}; return lotAges(p, pid).filter(a => a >= (t.first ?? 2)).length; }
+  const LOT_LIMIT_PER_TYPE65=8, LOT_LIMIT_FARM65=64;
+  function lotCapacity65(p,pid) {
+    if(!p||!Object.hasOwn(products,pid))return {allowed:false,perType:LOT_LIMIT_PER_TYPE65,total:LOT_LIMIT_FARM65,own:0,used:0};
+    const used=productIds.reduce((n,id)=>n+p.productions[id],0),own=p.productions[pid];
+    return {allowed:own<LOT_LIMIT_PER_TYPE65&&used<LOT_LIMIT_FARM65,perType:LOT_LIMIT_PER_TYPE65,total:LOT_LIMIT_FARM65,own,used};
+  }
+  function addLot(p, pid, age = 0) {
+    if(!lotCapacity65(p,pid).allowed)return false;
+    p.productions[pid] += 1; (p.ages[pid] = p.ages[pid] ?? []).push(age); return true;
+  }
+  function removeLot(p, pid) {
+    if (p.productions[pid] <= 0) return false;
+    p.productions[pid] -= 1;
+    p.ages[pid].sort((a, b) => a - b).shift();
+    p.disease[pid] = Math.max(0, p.disease[pid] - 1);
+    return true;
+  }
+  function pestStock(p) { return Object.values(p.pestControl).reduce((s, v) => s + (v ?? 0), 0); }
+
+  // ── RF-031 / RN-015: imunidade pós-tratamento (4 rodadas, 0% de efeito negativo) ──
+  function grantProtect(p, pid) { p.protect[pid] = Math.max(p.protect[pid] ?? 0, PROTECT_TURNS); }
+  /** Cura `amount` pontos de praga; toda cura concede imunidade de PROTECT_TURNS rodadas. */
+  function healDisease(p, pid, amount) {
+    const before = p.disease[pid] ?? 0;
+    if (before <= 0) return 0;
+    p.disease[pid] = Math.max(0, before - amount);
+    if (p.disease[pid] < before) {
+      grantProtect(p, pid); // tratou → protegeu
+      if (p.stats) p.stats.cures += 1; // RN-024: conquista "produção curada"
+    }
+    return before - p.disease[pid];
+  }
+
+  // ── Dinheiro / log ──────────────────────────────────────────
+  function appendLog(game, text, tone = 'normal', privateSeats = null) { game.logs.push({ id: uid(), text, tone, ...(privateSeats ? {privateSeats} : {}) }); if (game.logs.length > 140) game.logs.splice(0, game.logs.length - 140); }
+  // Avisos autoritativos por destinatário, independentes do histórico público.
+  function effectNotice(game,p,data) {
+    if(!p || p.role!=='human') return;
+    const list=p.effectNotices ||= [];
+    list.push({id:uid(),season:game.seasonNumber,round:game.round, ...data});
+    if(list.length>120) list.splice(0,list.length-120);
+  }
+  function effectState(p) {return {cash:p.cash,feed:p.inventory.racao,water:p.inventory.agua,energy:p.inventory.energia,hand:p.hand.length,stock:{...p.inventory},shield:!!p.disasterShield,frozen:p.frozenTurns||0,disease:{...p.disease},lots:{...p.productions}};}
+  function effectChanges(before,p) {
+    const changes=[];
+    const delta=(label,v,format=x=>String(x))=>{if(v) changes.push(`${label}: ${v>0?'+':'−'}${format(Math.abs(v))}`);};
+    delta('Caixa',p.cash-before.cash,fmt);delta('Ração',p.inventory.racao-before.feed);delta('Água',p.inventory.agua-before.water);delta('Energia',p.inventory.energia-before.energy);delta('Cartas na mão',p.hand.length-before.hand);
+    if(before.shield&&!p.disasterShield)changes.push('Seguro agrícola consumido para bloquear o efeito.');
+    if((p.frozenTurns||0)>before.frozen)changes.push('Compras bloqueadas por '+p.frozenTurns+' turno(s).');
+    for(const pid of productIds){delta('Estoque de '+products[pid].name,(p.inventory[pid]||0)-(before.stock?.[pid]||0));const d=(p.disease[pid]||0)-(before.disease[pid]||0),l=(p.productions[pid]||0)-(before.lots[pid]||0);if(d>0)changes.push(products[pid].name+': praga +' +d+' ponto(s), nível '+p.disease[pid]+'/6.');if(d<0)changes.push(products[pid].name+': praga −'+(-d)+' ponto(s), nível '+p.disease[pid]+'/6.');if(l<0)changes.push(products[pid].name+': perda de '+(-l)+' lote(s).');}
+    return changes;
+  }
+  function applyExp(p, v) { const c = Math.max(0, Math.round(v)); p.cash -= c; p.expenses += c; p.seasonExpenses += c; return c; }
+  function applyRev(p, v) { const i = Math.max(0, Math.round(v)); p.cash += i; p.revenue += i; p.seasonRevenue += i; return i; }
+  const fmt = (v) => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+
+  // ── Equipamentos: vida útil por temporada (RF-012, RN-011) ──
+  /** Restaura a vida útil de todos os equipamentos do jogador. Retorna quantos. */
+  function repairAllEquipment(p) {
+    let n = 0;
+    eqOwned(p).forEach(([eid, lv]) => {
+      const item = equipment[eid];
+      if (item.usesLife) { p.equipUses = p.equipUses || {}; p.equipUses[eid] = (p.equipUses[eid] ?? 0) + item.usesLife; (p.equipCapacity ||= {})[eid]=p.equipUses[eid]; n++; return; } // RN-036: conserto por carta recarrega os usos
+      p.equipment[eid] = { lv, life: item.seasonsLife ?? 2 }; n++;
+    });
+    return n;
+  }
+  /** Envelhecimento no fechamento da temporada (RN-011). */
+  function ageEquipment(game, p) {
+    eqOwned(p).forEach(([eid, lv]) => {
+      const item = equipment[eid];
+      if (item.usesLife) return; // RN-036: durabilidade por usos não envelhece com a temporada
+      const entry = p.equipment[eid];
+      if (typeof entry !== 'object' || entry == null) { // legado (número): normaliza com vida cheia
+        p.equipment[eid] = { lv, life: item.seasonsLife ?? 2 };
+        return;
+      }
+      entry.life = (entry.life ?? 1) - 1;
+      if (entry.life <= 0) {
+        archiveWornEquipment(p,eid,lv);
+        appendLog(game, `🛠️ ${item.name} de ${p.name} desgastou após ${item.seasonsLife ?? 2} temporada(s) de uso. ${eid==='ferramentas'?'Conjunto esgotado.':'Guardado, sem bônus até reparo.'}`, 'warning');
+      } else {
+        appendLog(game, `⏳ ${item.name} de ${p.name}: restam ${entry.life} temporada(s) de vida útil.`, 'normal');
+      }
+    });
+  }
+
+  // ── Fatores de produção ─────────────────────────────────────
+  function diseaseYF(p, prod) { return Math.max(0.45, 1 - (p.disease[prod.id] ?? 0) * 0.09); } // RF-015: reduz, nunca zera
+  function prodBoost(p, prod) {
+    let f = 1;
+    if (prod.kind === 'plant' && eqLv(p, 'trator')) f += 0.18;
+    if (prod.kind === 'plant' && hasEmp(p, 'agronomo')) f += 0.12;
+    if (prod.id === 'vacaLeite' && eqLv(p, 'ordenhadeira')) f += 0.2;
+    if (['vacaLeite', 'tilapia', 'boi', 'porco', 'frango'].includes(prod.id) && eqLv(p, 'tanque')) f += 0.08;
+    if (prod.kind === 'animal' && hasEmp(p, 'vaqueiro')) f += 0.1;
+    if (eqLv(p, 'ferramentas')) f += 0.08;
+    if (p.boostTurns > 0) f += 0.2; // carta Safra Turbinada (legado)
+    for (const b of (p.tempBoosts || [])) { if (!b.kind || b.kind === prod.kind) f += b.pct; }
+    return f;
+  }
+  function eventYF(game, p, prod) {
+    const star = isStar(game, prod.id); // RN-022: estrela da estação ignora efeitos negativos de clima/evento
+    const cF = prod.climate[game.climate] ?? 1;
+    const climateF = p.climateShieldTurns > 0 ? Math.max(1, cF) : (star ? Math.max(1, cF) : cF);
+    let f = climateF * diseaseYF(p, prod);
+    const aff = game.event.targetProduct === prod.id || game.event.targetKind === prod.kind || game.event.targetPest === prod.pest;
+    if (aff && !star) {
+      const hc = (p.pestControl[prod.pest] ?? 0) > 0;
+      const eq = eqLv(p, 'drone') || (prod.kind === 'plant' && hasEmp(p, 'agronomo'));
+      f *= (hc || eq) ? Math.max(0.9, game.event.yieldFactor ?? 1) : (game.event.yieldFactor ?? 1);
+    }
+    if (game.climate === 'seca' && prod.kind === 'plant' && eqLv(p, 'irrigacao')) f = Math.max(f, 0.92);
+    if ((game.climate === 'frio' || game.event.id === 'geada') && prod.kind === 'plant' && eqLv(p, 'estufa')) f = Math.max(f, 0.9);
+    if (star) f = Math.max(f, diseaseYF(p, prod)); // RN-022: no pior caso, só a praga da própria produção reduz
+    return f;
+  }
+
+  // ── RF-002: dado e colheita ─────────────────────────────────
+  function rollDice(game) {
+    const p = active(game);
+    if (!p || game.gameOver) return fail('Jogo encerrado.');
+    const g0 = rulesGuard(game); if (g0) return g0;
+    if (game.hasRolled) return fail('Você já produziu neste turno.');
+    const roll = 1 + Math.floor(game.rng() * 6);
+    p.turnReport = { season: game.seasonNumber, round: game.round, openingCash: p.cash, openingRevenue: p.revenue, openingExpenses: p.expenses };
+    game.hasRolled = true; game.lastRoll = roll;
+    const bonus = applyRev(p, roll * (game.diceBonus ?? DICE_BONUS)); // RN-001 + RF-022 (config da sala)
+    const harvestDetail = [];
+    productIds.forEach(pid => {
+      if (!p.productions[pid]) return;
+      const mat = matureC(p, pid);
+      if (!mat) return;
+      const prod = products[pid];
+      let factor = eventYF(game, p, prod) * prodBoost(p, prod);
+      if (isStar(game, pid)) factor *= STAR_YIELD; // RN-022: estrela da estação produz +4%
+      const harvest = Math.round(prod.yield * mat * factor * (roll / 3.5));
+      p.inventory[pid] = (p.inventory[pid] ?? 0) + harvest;
+      harvestDetail.push({ pid, units: harvest, factor: Math.round(factor * 1000) / 1000, mature: mat, boost:prodBoost(p,prod), baseUnits:prod.yield * mat * eventYF(game,p,prod)*(isStar(game,pid)?STAR_YIELD:1)*(roll/3.5) });
+    });
+    for(const h of harvestDetail)recordHarvest(game,p,h.pid,h.units);
+    if (harvestDetail.length) p.stats.harvests += 1; // RN-024: conquista "produção bem-sucedida"
+    appendLog(game, `🎲 ${p.name} tirou ${roll}! Bônus ${fmt(bonus)} recebido. Produção coletada.`, 'success');
+    // RF-015: produção prejudicada fica visível no histórico
+    const harmed = harvestDetail.filter(h => h.factor < 0.9);
+    if (harmed.length) {
+      appendLog(game, `⚠️ Rendimento reduzido nesta rodada: ${harmed.map(h => `${products[h.pid].name} −${Math.round((1 - h.factor) * 100)}%`).join(', ')}.`, 'warning');
+    }
+    settleLoans(game, p); // RN-046 d: bônus do dado já pode cobrir a dívida P2P
+    Object.assign(p.turnReport, { roll, bonus, harvestDetail });
+    return ok({ roll, bonus, harvestDetail });
+  }
+
+  // ── RF-003: loja ────────────────────────────────────────────
+  const frozenCheck = (p) => (p.frozenTurns > 0 ? fail('🚫 Embargo judicial: você não pode comprar neste turno.') : null);
+  /** Aplica desconto de "Feirão de Insumos" na próxima compra (50%). */
+  function shopCost(game,p,cost){return p.discountNext?Math.round(cost*(1-p.discountNext)):cost;}
+  function recordShopPurchase(game,p,base,cost){
+    const ledger=p.shopLedger ||= {season:game.seasonNumber,round:game.round,purchases:[]};
+    if(ledger.season!==game.seasonNumber||ledger.round!==game.round){ledger.season=game.seasonNumber;ledger.round=game.round;ledger.purchases=[];}
+    ledger.purchases.push({base,cost,credited:cost<base});
+    if(p.discountNext){p.shopDiscountCredits=Math.max(0,(p.shopDiscountCredits||1)-1);p.discountNext=p.shopDiscountCredits > 0 ? .5 : null;appendLog(game,`Feirão de Insumos: desconto aplicado (${fmt(base)} → ${fmt(cost)}).`,'success');}
+  }
+  function closeShopCards(game,p){
+    if(!p.pendingShopDiscount)return 0;
+    const ledger=p.shopLedger;
+    const eligible=ledger?.season===game.seasonNumber&&ledger.round===game.round?ledger.purchases.filter(x=>!x.credited):[];
+    let refund=0;
+    // Uma carta mantém a regra original de uma compra; múltiplas cartas cobrem compras distintas.
+    for(let i=0;i<p.pendingShopDiscount;i++){
+      const entry=eligible.shift();if(entry){const amount=Math.round(entry.base*.5);entry.credited=true;refund+=amount;}
+      else {p.shopDiscountCredits=(p.shopDiscountCredits||0)+1;p.discountNext=.5;}
+    }
+    if(refund){p.cash+=refund;p.expenses-=refund;p.seasonExpenses-=refund;appendLog(game,`Feirão de Insumos: restituição de ${fmt(refund)} no fechamento.`,'success',[p.id]);}
+    p.pendingShopDiscount=0;return refund;
+  }
+  function buyProduction(game, pid) {
+    const p = active(game); const prod = products[pid];
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    if (!prod) return fail('Produto desconhecido.');
+    if (!canAct(game)) return fail('Produza (role o dado) antes de comprar.');
+    const frz = frozenCheck(p); if (frz) return frz;
+    const cap=lotCapacity65(p,pid);
+    if(!cap.allowed)return fail(`Limite de produção: ${cap.own}/${cap.perType} por tipo, ${cap.used}/${cap.total} na fazenda. Encerre ou venda lotes para liberar vagas.`);
+    const cost = shopCost(game, p, prod.buyCost);
+    if (p.cash < cost) return fail(`Faltam ${fmt(cost - p.cash)} para comprar.`);
+    applyExp(p, cost); recordShopPurchase(game,p,prod.buyCost,cost); addLot(p, pid, 0);
+    appendLog(game, `${p.name} comprou ${prod.icon} ${prod.name}.`, 'success');
+    return ok();
+  }
+  // Youngest lot exits first. Existing harvested stock is retained; no extra harvest or points.
+  function lotExitQuote65(game,pid) {
+    const p=active(game),prod=Object.hasOwn(products,pid)?products[pid]:null;
+    if(!p||!prod||!(p.productions[pid]>0)||!p.ages[pid]?.length)return null;
+    const age=Math.min(...p.ages[pid]),mature=age>=(productTiming[pid]?.first??2);
+    const afterMature=matureC(p,pid)-(mature?1:0);
+    const affected=game.commerceV2?businesses
+      .filter(b=>p.businesses?.[b.id]&&(b.needs[pid]||0)>afterMature)
+      .map(b=>({id:b.id,name:b.name,balance:p.businesses[b.id].balance||0,lostStock:b.recipes.reduce((n,id)=>n+(p.specials[id]||0),0),lostPending:(p.specialQueue||[]).filter(q=>b.recipes.includes(q.sid)).reduce((n,q)=>n+q.qty,0)})):[];
+    return {pid,age,mature,amount:Math.round(prod.buyCost*(mature?.25:.10)),affected};
+  }
+  function sellProductionLot65(game,pid,confirmBusinessClosure=false) {
+    if(!canAct(game))return fail('Produza antes de encerrar um lote.');
+    const quote=lotExitQuote65(game,pid);
+    if(!quote)return fail('Lote inexistente.');
+    if(quote.affected.length&&confirmBusinessClosure!==true)return fail('A venda encerra comércio dependente. Confira as perdas e confirme.');
+    const p=active(game);
+    if(!removeLot(p,pid))return fail('Lote inexistente.');
+    const income=applyRev(p,quote.amount);
+    if(p.productions[pid]===0){p.protect[pid]=0;p.negStreak[pid]=0;p.neglected[pid]=0;p.disease[pid]=0;}
+    const closed=checkBusinessSolvency(game,p);
+    appendLog(game,`${p.name} vendeu um lote de ${products[pid].name} por ${fmt(income)}.`,'warning');
+    settleLoans(game,p);
+    return ok({income,closed,remaining:p.productions[pid]});
+  }
+  function buyEquipment(game, eid) {
+    const p = active(game); const item = equipment[eid];
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    if (!item) return fail('Equipamento desconhecido.');
+    if (!canAct(game)) return fail('Produza (role o dado) antes de comprar.');
+    const frz = frozenCheck(p); if (frz) return frz;
+    const cost = shopCost(game, p, item.cost);
+    if (p.cash < cost) return fail(`Faltam ${fmt(cost - p.cash)}.`);
+    applyExp(p, cost); recordShopPurchase(game,p,item.cost,cost);
+    if(p.equipmentDamaged) delete p.equipmentDamaged[eid];
+    // RF-012: instância com vida útil em temporadas; recompra repõe a vida no máximo
+    if (item.usesLife) { // RN-036: equipamento por USOS (ex.: Fogão — recompra soma usos)
+      p.equipUses = p.equipUses || {};
+      p.equipUses[eid] = (p.equipUses[eid] ?? 0) + item.usesLife;
+      (p.equipCapacity ||= {})[eid]=p.equipUses[eid];
+      p.equipment[eid] = { lv: Math.max(1, eqLv(p, eid)), life: null };
+      appendLog(game, `${p.name} comprou ${item.icon} ${item.name} (durabilidade: ${p.equipUses[eid]} usos; gasta ${item.energyPerUse ?? 0} ⚡ por uso).`, 'success');
+    } else {

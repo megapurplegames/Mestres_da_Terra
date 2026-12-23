@@ -1,0 +1,500 @@
+  win._bankHTML58=bankHTML58;
+  win.querySelectorAll?.('input[id],select[id]').forEach(field=>{
+    if(!draft.has(field.id))return;
+    const value=draft.get(field.id);
+    if(field.options&&![...field.options].some(o=>o.value===value))return;
+    field.value=value;
+  });
+  onLoanSim(); applyBankTab();bank62SyncKeypad();
+  if(focused){
+    const candidate=bank59Focusables().find(el=>bank59FocusKey(el)===focused);
+    bank62Restoring=true;
+    (candidate||win.querySelector('button[onclick="onBank(false)"]')||win).focus({preventScroll:true});
+    bank62Restoring=false;
+  }
+  const scroller=bank62Scroller(win);if(scroller)scroller.scrollTop=scroll;
+}
+function onBankAmt(v) {
+  const el = $('bank-amt'); if (!el || !game) return;
+  const p = balanceHolder(); if (!p) return;
+  el.value = v === -1 ? Math.floor(p.cash / 2) : v === 0 ? p.cash : v;
+}
+// P63: calcular a mesma previsão de parcelas do motor sem debitar nem criar empréstimo.
+function bank63Schedule(total,per,count){
+  if(!Number.isInteger(total)||total<0||!Number.isInteger(per)||per<0||!Number.isInteger(count)||count<1||count>6)return [];
+  let remaining=total;
+  const amounts=[];
+  for(let i=0;i<count;i++){
+    const payment=i===count-1?remaining:Math.min(per,remaining);
+    amounts.push(payment);remaining-=payment;
+  }
+  return amounts;
+}
+function bank63LoanRow(label,value){
+  return `<div class="bank63-row"><span>${label}</span><strong>${value}</strong></div>`;
+}
+function bank63ScheduleHTML(amounts){
+  if(!amounts.length)return '';
+  const regular=amounts.slice(0,-1), grouped=[];
+  for(const value of regular){
+    const last=grouped[grouped.length-1];
+    if(last&&last[1]===value)last[0]++;
+    else grouped.push([1,value]);
+  }
+  return (regular.length?bank63LoanRow('Parcelas regulares',grouped.map(([n,amount])=>n+' × '+money.format(amount)).join(' + ')):'')
+    +bank63LoanRow('Última parcela',money.format(amounts[amounts.length-1]));
+}
+function bank63ActiveLoanHTML(loan){
+  const amounts=bank63Schedule(loan.leftAmount,loan.per,loan.leftN);
+  return bank63LoanRow('Saldo devedor',money.format(loan.leftAmount))
+    +bank63LoanRow('Parcelas restantes',loan.leftN)
+    +bank63ScheduleHTML(amounts)
+    +(amounts.length?bank63LoanRow('Próxima parcela',money.format(amounts[0])):'')
+    +`<p>${loan.grace>0?'A primeira cobrança ocorre no fechamento do seu próximo turno.':'A cobrança ocorre no próximo fechamento do seu turno.'}</p><p>As parcelas são descontadas automaticamente, mesmo que o caixa fique negativo.</p>`;
+}
+function onLoanSim() {
+  const el=$('loan-sim');if(!el)return;
+  const amt=Number($('loan-amt')?.value);
+  const n=Number($('loan-n')?.value);
+  if(!Number.isInteger(amt)||amt<MdT.BALANCE.LOAN_MIN||amt>MdT.BALANCE.LOAN_MAX||![2,3,4,6].includes(n)){
+    el.innerHTML='<p>Informe um valor inteiro dentro dos limites indicados.</p>';
+    return;
+  }
+  const rate=MdT.BALANCE.LOAN_INTEREST??0.10;
+  const total=Math.round(amt*(1+rate));
+  const amounts=bank63Schedule(total,Math.round(total/n),n);
+  el.innerHTML=bank63LoanRow('Juros totais',String(Number((rate*100).toFixed(6)))+'%')
+    +bank63LoanRow('Total a devolver',money.format(total))
+    +bank63ScheduleHTML(amounts)
+    +'<p>A primeira cobrança ocorre no fechamento do seu próximo turno.</p><p>As parcelas são descontadas automaticamente, mesmo que o caixa fique negativo.</p>';
+}
+function onBankDeposit() { dispatch('bankDeposit', [+($('bank-amt') || {}).value || 0], { modalRefresh: false, sound: 'cash', onOk: () => renderBank() }); }
+function onBankWithdraw() { dispatch('bankWithdraw', [+($('bank-amt') || {}).value || 0], { modalRefresh: false, sound: 'cash', onOk: () => renderBank() }); }
+function onBankLoan() { dispatch('bankLoan', [+($('loan-amt') || {}).value || 0, +($('loan-n') || {}).value || 3], { modalRefresh: false, sound: 'good', onOk: () => renderBank() }); }
+function bankStockQuantity58(sid) {
+  const field=$('stq-'+sid), qty=Number(field?.value);
+  if(Number.isInteger(qty)&&qty>=1&&qty<=2147483647)return qty;
+  showToast('Bolsa de valores','Informe uma quantidade inteira de ações maior que zero.','warning');
+  field?.focus?.({preventScroll:true});return null;
+}
+function onBankBuyStock(sid) { const qty=bankStockQuantity58(sid);if(!qty)return;dispatch('bankBuyStock', [sid, qty], { modalRefresh: false, sound: 'buy', onOk: () => renderBank() }); }
+function onBankSellStock(sid) { const qty=bankStockQuantity58(sid);if(!qty)return;dispatch('bankSellStock', [sid, qty], { modalRefresh: false, sound: 'cash', onOk: () => renderBank() }); }
+// ── RF-094…RF-096/RN-046: empréstimo entre jogadores ──
+function onP2pAsk() {
+  const to = +($('p2p-to') || {}).value;
+  const amt = +($('p2p-amt') || {}).value || 0;
+  if (!Number.isFinite(to)) return;
+  dispatch('loanRequest', [to, amt], { modalRefresh: false, sound: 'good', onOk: (res) => { renderBank(); renderBankBadge(); handleEndEvents(res && res.events); } });
+}
+function onP2pAnswer(id, accept) { dispatch('loanAnswer', [id | 0, !!accept], { modalRefresh: false, sound: accept ? 'cash' : 'click', onOk: (res) => { renderBank(); renderBankBadge(); handleEndEvents(res && res.events); } }); }
+function onP2pCancel(id) { dispatch('loanCancel', [id | 0], { modalRefresh: false, sound: 'click', onOk: (res) => { renderBank(); renderBankBadge(); handleEndEvents(res && res.events); } }); }
+
+
+// P69: contratos locais não entram no fluxo genérico de ações online.
+function market69T(pt,en){return lang62Current==='en'?en:pt;}
+function market69Build(){
+  const t=market69T;
+  if(Net.enabled||game?.localMarket69!==true)return '<section class="market69-card" id="market69-body"><h3>'+t('Serviço indisponível nesta partida','Service unavailable in this match')+'</h3><p>'+t('O Mercado Negro está disponível apenas em partidas locais nesta versão.','The Black Market is available only in local matches in this release.')+'</p></section>';
+  const p=active(),st=MdT.market69Info(game,p),localAction=canUse()&&!bulletin65Pausing(),player=holderPlayer();
+  // Local hotseat: never display a bot's private account as the human's own.
+  const view=player||p,own=MdT.market69Info(game,view);
+  const status=own.penalty>0?t('Reputação afetada','Reputation affected'):own.guard>0?t('Reputação protegida','Reputation protected'):t('Reputação estável','Reputation stable');
+  const ownCount=own.penalty||own.guard;
+  const serviceTitle=t('Campanha de reputação','Reputation campaign');
+  const eligible=localAction?st.targets:[];
+  const rows=eligible.map(id=>{
+    const target=game.players.find(x=>x.id===id),quote=MdT.market69Quote(game,'campaign',id);
+    return '<div class="market69-target"><b>'+esc(target.name)+'</b><button class="btn btn-gold" type="button" onclick="market69Contract(\'campaign\','+id+')" '+(quote.ok?'':'disabled')+'>'+t('Contratar','Hire')+'</button></div>';
+  }).join('');
+  const campaignReason=localAction?(st.launchedSeason===game.seasonNumber?t('Campanha já contratada nesta temporada.','Campaign already hired this season.'):p.cash<st.campaignCost?t('Saldo insuficiente.','Insufficient funds.'):!st.targets.length?t('Nenhum alvo elegível nesta temporada.','No eligible target this season.'):p.frozenTurns>0?t('Serviços bloqueados neste turno.','Services blocked this turn.'):(p.recovery68?.principalLeft||0)+(p.recovery68?.feeLeft||0)>0?t('Serviços bloqueados durante a recuperação rural.','Services blocked during farm recovery.'):''):t('Disponível após produzir, na sua vez.','Available after producing, on your turn.');
+  const restore=MdT.market69Quote(game,'restore'),restorable=localAction&&restore.ok;
+  const restoreReason=!localAction?t('Disponível após produzir, na sua vez.','Available after producing, on your turn.'):!own.penalty?t('Nenhuma campanha ativa contra você.','No active campaign against your farm.'):!restore.ok?(p.cash<st.restoreCost?t('Saldo insuficiente.','Insufficient funds.'):t('Serviço indisponível neste turno.','Service unavailable this turn.')):'';
+  return '<div id="market69-body" class="market69-wrap">'+
+    '<div class="market69-status"><div><b>'+esc(view.name)+'</b><span>'+t('Reputação','Reputation')+'</span></div><div class="market69-state"><strong>'+status+'</strong>'+(ownCount?'<small>'+ownCount+' '+t('fechamento(s) de turno restante(s)','turn closure(s) remaining')+'</small>':'')+'</div></div>'+
+    '<section class="market69-card"><header><h3>'+serviceTitle+'</h3><strong>'+money.format(st.campaignCost)+'</strong></header>'+
+    '<p>'+t('Reduz o valor das vendas de produtos do alvo em 15% por 2 turnos dele. Uma campanha contratada por temporada; cada fazenda só pode ser alvo uma vez por temporada. O efeito não acumula.','Reduces the target’s product sale values by 15% for 2 of their turns. Hire once per season; each farm can be targeted only once per season. The effect does not stack.')+'</p>'+
+    (campaignReason?'<p class="market69-note" role="status">'+campaignReason+'</p>':'')+
+    (!campaignReason&&rows?'<div class="market69-targets" aria-label="'+t('Escolher alvo elegível','Select eligible target')+'">'+rows+'</div>':'')+'</section>'+
+    '<section class="market69-card"><header><h3>'+t('Restaurar reputação','Restore reputation')+'</h3><strong>'+money.format(st.restoreCost)+'</strong></header>'+
+    '<p>'+t('Encerra imediatamente a campanha contra a sua fazenda e protege por 2 fechamentos do seu turno.','Immediately ends the campaign against your farm and protects for 2 closures of your own turn.')+'</p>'+
+    (restoreReason?'<p class="market69-note" role="status">'+restoreReason+'</p>':'')+
+    '<button class="btn btn-green market69-restore" type="button" onclick="market69Contract(\'restore\')" '+(restorable?'':'disabled')+'>'+t('Restaurar','Restore')+'</button></section></div>';
+}
+function market69Contract(mode,id=null) {
+  if(Net.enabled||game?.localMarket69!==true||currentModal!=='mercado-negro'||!canUse()||bulletin65Pausing())return;
+  const result=dispatch('contractMarket69',[mode,id],{sound:'good'});
+  if(result?.ok)showToast(market69T('Serviço contratado','Service hired'),market69T('O valor foi debitado do caixa.','The price was deducted from cash.'),'success');
+}
+
+/* ═════════════════════ MODAIS ═══════════════════════════════ */
+const SLATE_MODALS = new Set(['inventario', 'status', 'cotacoes']); // RF-116 a: modais em ardósia cinza-chumbo
+const MODAL_TITLES = { 'mercado-negro':'Mercado Negro', 'producao-detalhe':'Detalhes da produção', 'cartas-loja':'Loja de Cartas', comercios: 'Meus Comércios', 'sair-confirm': 'Sair da partida', loja: 'Loja Rural', cotacoes: 'Cotações', inventario: 'Inventário e balanço', status: 'Status dos fazendeiros', estacoes: 'Estações e Eventos', regras: 'Regras do Jogo', opcoes: 'Opções', atualizacoes: 'Atualizações' }; // RF-137 c (ciclo 28): texto puro, zero emoji
+const MODAL_ICONS = { 'mercado-negro':'shop', 'cartas-loja':'card-shop', 'sair-confirm': 'door', loja: 'shop', cotacoes: 'chart-up', inventario: 'crate', status: 'chart-bar', estacoes: 'hourglass', regras: 'book', opcoes: 'gear', atualizacoes: 'sunrise' }; // sprite estável por janela
+function onOpenModal(type, keep) {
+  const fromDrawer=closeGameMenu();
+  currentModal = type;
+  $('main-modal').classList.add('open');
+  renderTimer(); // RF-130
+  $('modal-title').innerHTML = `${giIcon(MODAL_ICONS[type] || 'scroll')} ${giReplace(MODAL_TITLES[type] || type)}`;
+  const mPanel = $('modal-panel');
+  if (mPanel && mPanel.classList) {
+    mPanel.classList.toggle('panel-caderno', type === 'estacoes');
+    mPanel.classList.toggle('panel-card-store',type==='cartas-loja');
+    mPanel.classList.toggle('panel-loja', type === 'loja'); // RF-074/RN-031
+    mPanel.classList.toggle('panel-slate', SLATE_MODALS.has(type)); // RF-116 a: ardósia no Inventário/Status/Cotações
+  }
+  const body = $('modal-body');
+  if (type === 'loja') { body.innerHTML = giReplace(buildLoja()); applyShopCatalog(); }
+  else if (type === 'cartas-loja') {tutorial38ClearHint();body._cardShopHTML=null;refreshCardShop();}
+  else if (type === 'comercios') body.innerHTML = giReplace(buildLoja(true));
+  else if (type === 'producao-detalhe') body.innerHTML=giReplace(buildProduction52());
+  else if (type === 'mercado-negro') body.innerHTML=giReplace(market69Build());
+  else if (type === 'cotacoes') body.innerHTML = giReplace(buildCotacoes());
+  else if (type === 'inventario') { if(!keep)inventoryTab='resumo'; body.innerHTML = giReplace(buildInventario());body._inv55Html=body.innerHTML; }
+  else if (type === 'status') body.innerHTML = giReplace(buildStatus());
+  else if (type === 'estacoes') { if(!keep) seasonNotebookTab='atual'; body.innerHTML = giReplace(buildEstacoes()); }
+  else if (type === 'opcoes') body.innerHTML = giReplace(buildOpcoes());
+  else if (type === 'atualizacoes') body.innerHTML = giReplace(buildAtualizacoes()); // RF-173 (ciclo 39): Central de Atualizações
+  else if (type === 'regras') { // RF-029: abrir as regras pausa o jogo para TODOS (e informa quem abriu)
+    body.innerHTML = giReplace(buildRegras());
+    if (game && !game.gameOver && !game.rulesOpen) rulesEnterSelf();
+  }
+  updateRulesModalLock();
+  if (!keep) { body.scrollTop=0; sfx('click'); }
+  ambient.sync();music.boot();
+  tutorial36Update();
+  // P37: consulta de regras não reabre o tutorial.
+  if(fromDrawer)$('main-modal')?.querySelector?.('.modal-hdr button')?.focus?.({preventScroll:true});
+}
+function onCloseModal(e) {
+  if (e && e.target !== $('main-modal')) return;
+  if (currentModal === 'regras' && game && game.rulesOpen) { // RF-029
+    if (!rulesByMe) return; // trava: só quem abriu pode fechar
+    rulesExitSelf();
+  }
+  $('main-modal').classList.remove('open');
+  $('modal-panel')?.classList.remove('panel-caderno','panel-card-store','panel-loja','panel-slate');
+  currentModal = null;
+  tutorial36Update();
+  ambient.sync();music.boot();
+  renderTimer(); // RF-130
+}
+function onShopTab(id) {
+  currentShopTab = id; shopQuery = ''; shopKind = 'all'; shopPage = 0;
+  $('modal-body').innerHTML = giReplace(buildLoja()); applyShopCatalog();
+}
+function openSupplyAlerts() { onOpenModal('loja'); onShopTab('insumos'); }
+function onCommerceCategory(id) { shopCommerceCat=id; $('modal-body').innerHTML=giReplace(buildLoja(currentModal==='comercios')); }
+function shopSupplyAlerts(p) {
+  if (!p) return [];
+  const defs = [['feed','racao','Ração',MdT.needFeed],['water','agua','Água',MdT.needWater],['energy','energia','Energia',MdT.needEnergy]];
+  const base = defs.map(([id,key,name,calc]) => {
+    const need = Math.ceil(calc(p)), have = Math.floor(p.inventory[key] || 0);
+    return { id, name, have, need, missing: Math.max(0,need-have), low: need > 0 && have < 2*need };
+  }).filter(x=>x.low);
+  const affected={};
+  for(const pid of MdT.productIds){ const prod=MdT.products[pid],lots=p.productions[pid]||0; if(lots>0&&(p.disease[pid]||0)>0){const a=affected[prod.pest]||(affected[prod.pest]={need:0,products:[]});a.need+=Math.max(1,lots);a.products.push(prod.name);} }
+  for(const [id,v] of Object.entries(affected)){const have=p.pestControl[id]||0;if(have<v.need)base.push({id,name:`Controle: ${MdT.pests[id].name}`,have,need:v.need,missing:v.need-have,treatment:true,products:v.products});}
+  return base;
+}
+// F07.8.2: guia contextual, sem compras automáticas; ação unitária usa o motor/servidor.
+let treatmentGuideBusy=false;
+function treatmentGuideState(){
+  if(!game||game.gameOver||!isHuman())return null;
+  const p=active();if(!p||p!==balanceHolder())return null;
+  const affected=MdT.productIds.filter(id=>p.productions[id]>0&&p.disease[id]>0);
+  if(!affected.length)return null;
+  const pid=affected.includes(selectedProduct)?selectedProduct:affected[0],prod=MdT.products[pid],pest=prod.pest;
+  const need=Math.max(1,p.productions[pid]),have=p.pestControl[pest]||0;
+  return {p,pid,prod,pest,need,have,missing:Math.max(0,need-have),price:shopDisplayedPrice(p,MdT.pests[pest].cost),affected};
+}
+function buyGuidedControl(pid){
+  const st=treatmentGuideState();if(!st||st.pid!==pid||!st.missing||!canUse()||treatmentGuideBusy||st.p.frozenTurns>0||st.p.cash<st.price)return;
+  if(!Net.enabled){dispatch('buySupply',[st.pest]);return;}
+  treatmentGuideBusy=true;renderTreatmentGuide();Net.act('buySupply',[st.pest]).then(res=>{if(res.ok){sfx('buy');render();}else failToast(res);}).catch(e=>showToast('Rede',e.message,'danger')).finally(()=>{treatmentGuideBusy=false;renderTreatmentGuide();});
+}
+function healGuidedControl(pid){
+  const st=treatmentGuideState();if(!st||st.pid!==pid||st.missing||!canUse()||treatmentGuideBusy)return;
+  if(!Net.enabled){onTreatDisease(pid);return;}
+  treatmentGuideBusy=true;renderTreatmentGuide();Net.act('treatDisease',[pid]).then(res=>{if(res.ok){sfx('good');render();}else failToast(res);}).catch(e=>showToast('Rede',e.message,'danger')).finally(()=>{treatmentGuideBusy=false;renderTreatmentGuide();});
+}
+function renderTreatmentGuide(){
+  const el=$('mdt-treatment-guide');if(!el)return;const st=treatmentGuideState();el.hidden=!st;if(!st){el.innerHTML='';return;}
+  const {p,pid,prod,pest,need,have,missing,price,affected}=st,ready=canUse()&&!treatmentGuideBusy,buy=ready&&missing>0&&!p.frozenTurns&&p.cash>=price,heal=ready&&!missing;
+  const hand='<span class="mdt-guide-hand" aria-hidden="true"></span>';
+  const reason=!canUse()?'Role o dado para liberar as ações.':treatmentGuideBusy?'Aguarde a confirmação do servidor.':missing&&p.frozenTurns?'Compras bloqueadas pelo embargo neste turno.':missing&&p.cash<price?'Saldo insuficiente para comprar o controle.':missing?`Faltam ${missing} controle(s). Compre um por vez.`:`Controles suficientes. Trate agora para reduzir a praga.`;
+  el.innerHTML=`<div class="mdt-guide-title">${pIcon(pid,'pimg-md')}<div><b>Recuperar ${esc(prod.name)}</b><span>${esc(MdT.pests[pest].name)} · nível ${p.disease[pid]}/6 · ${affected.length} produção(ões) em atenção</span></div><strong>${have}/${need} controles</strong></div><p role="status">${esc(reason)}</p><div class="mdt-guide-steps"><button type="button" class="btn btn-orange mdt-guide-buy ${buy?'guide-current':''}" onclick="buyGuidedControl('${pid}')" ${buy?'':'disabled'}><span>1 · ${missing?'Comprar controle':'Insumos suficientes'}</span><small>${missing?money.format(price)+' / unidade':'Etapa concluída'}</small>${buy?hand:''}</button><span class="mdt-guide-next" aria-hidden="true">›</span><button type="button" class="btn btn-green mdt-guide-heal ${heal?'guide-current':''}" onclick="healGuidedControl('${pid}')" ${heal?'':'disabled'}><span>2 · Tratar produção</span><small>${need} controle(s) por tratamento</small>${heal?hand:''}</button></div>`;
+}
+function supplyAlertText(a) { return a.treatment?`${a.name}: ${a.have}/${a.need} controles · faltam ${a.missing} (${a.products.join(', ')})`:`${a.name}: ${a.have} em estoque · ${a.need} por mês${a.missing ? ` · faltam ${a.missing}` : ' · reserva baixa'}`; }
+function renderSupplyAlert() {
+  const btn = $('mdt-supply-alert'); if (!btn || !game) return;
+  const a = shopSupplyAlerts(holderPlayer());
+  btn.hidden = false;
+  const critical = a.some(x=>x.missing);
+  btn.classList.toggle('critical',critical);
+  const mark = $('hud69-supply-mark'), count = $('hud69-supply-count');
+  if(mark) mark.textContent = a.length ? (critical ? '!' : '•') : '';
+  if(count) count.textContent = a.length ? '('+a.length+')' : '';
+  btn.title = a.length ? a.map(supplyAlertText).join('\n') : 'Comprar insumos';
+}
+// Espelha a fórmula de cotação do motor sem consumir o desconto.
+function shopDisplayedPrice(p,base) { return p.discountNext ? Math.round(base*(1-p.discountNext)) : base; }
+function shopNorm(value) { return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim(); }
+function shopPageSize(w,h) { return w < 600 ? 4 : w < 950 ? (h < 760 ? 6 : 9) : h < 760 ? 12 : 16; }
+function shopCatalogFilter(q, kind) { shopQuery = q; shopKind = kind; shopPage = 0; applyShopCatalog(); }
+function shopChangePage(n) { shopPage += n; applyShopCatalog(); }
+function applyShopCatalog() {
+  const wrap=$('mdt-catalog'); if (!wrap || !wrap.querySelectorAll) return;
+  collapseShopDetail58(wrap);
+  const cards=[...wrap.querySelectorAll('.mdt-mini')];
+  const hits=cards.filter(c=>lang62SearchCatalog(c,shopQuery) && (shopKind==='all'||c.dataset.kind===shopKind));
+  const size=shopPageSize(typeof innerWidth==='number'?innerWidth:1440,typeof innerHeight==='number'?innerHeight:900);
+  const pages=Math.max(1,Math.ceil(hits.length/size)); shopPage=Math.max(0,Math.min(pages-1,shopPage));
+  const shown=new Set(hits.slice(shopPage*size,(shopPage+1)*size)); cards.forEach(c=>{c.hidden=!shown.has(c);});
+  const prev=$('mdt-shop-prev'),next=$('mdt-shop-next'),count=$('mdt-shop-count');
+  if(prev)prev.disabled=shopPage===0;if(next)next.disabled=shopPage>=pages-1;
+  if(count)count.textContent=`${hits.length} itens · Página ${shopPage+1}/${pages}`;
+  const empty=$('mdt-shop-empty'); if(empty)empty.hidden=hits.length>0;
+  hideShopPreview();
+}
+function showShopPreview(card) {
+  if (window.matchMedia?.('(hover: none), (pointer: coarse), (max-width: 949px)')?.matches || $('mdt58-shop-detail')) return;
+  const pop=$('mdt-shop-preview'); if(!pop || !card || !card.querySelector) return;
+  const source=card.querySelector('.mdt-mini-detail'); if(!source) return;
+  pop.innerHTML=source.innerHTML; pop.hidden=false;
+  const rect=card.getBoundingClientRect(), pw=pop.offsetWidth, ph=pop.offsetHeight;
+  const vw=window.innerWidth, vh=window.innerHeight;
+  pop.style.left=Math.max(8,Math.min(vw-pw-8,rect.right+pw+10<vw?rect.right+8:rect.left-pw-8))+'px';
+  pop.style.top=Math.max(8,Math.min(vh-ph-8,rect.top))+'px';
+}
+function hideShopPreview() { const pop=$('mdt-shop-preview'); if(pop)pop.hidden=true; }
+function collapseShopDetail58(wrap) {
+  const info=wrap?.querySelector?.('#mdt58-shop-detail'); if(!info)return;
+  info._trigger?.setAttribute('aria-expanded','false');
+  info.remove();
+}
+function toggleShopPreview(card) {
+  const wrap=$('mdt-catalog'), trigger=card?.querySelector('.mdt-mini-info'), source=card?.querySelector('.mdt-mini-detail');
+  if(!wrap||!trigger||!source)return;
+  const wasOpen=trigger.getAttribute('aria-expanded')==='true';
+  hideShopPreview();
+  collapseShopDetail58(wrap);
+  if(wasOpen)return;
+  const info=document.createElement('aside');
+  info.id='mdt58-shop-detail';info._trigger=trigger;
+  info.innerHTML=source.innerHTML;
+  const close=document.createElement('button');
+  close.type='button';close.className='btn btn-ghost btn-sm';
+  close.textContent='Fechar detalhes';
+  close.onclick=()=>{collapseShopDetail58(wrap);trigger.focus({preventScroll:true});trigger.scrollIntoView({block:'nearest'});};
+  info.appendChild(close);
+  // Insere ao final da fileira para não deslocar os outros botões da linha.
+  let last=card;
+  while(last.nextElementSibling){
+    const next=last.nextElementSibling;
+    if(next.hidden){last=next;continue;}
+    if(next.offsetTop!==card.offsetTop)break;
+    last=next;
+  }
+  last.after(info);trigger.setAttribute('aria-expanded','true');
+  info.scrollIntoView({block:'nearest'});
+}
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize',()=>{if(currentModal==='loja')applyShopCatalog();});
+function miniShopCard(o) {
+  const label=esc(o.name), action=o.action || '', status=o.status || '', verb=esc(o.verb || 'Comprar');
+  return `<article class="mdt-mini${o.star?' mdt-star':''}${o.equipment?' mdt62-equipment':''}" ${o.equipment?`data-equipment="${esc(o.equipment)}"`:''} data-kind="${esc(o.kind||'all')}" data-search="${esc(o.name+' '+(o.search||'')+' '+status)}" onmouseenter="showShopPreview(this)" onmouseleave="hideShopPreview()" onfocusin="showShopPreview(this)" onfocusout="if(!this.contains(event.relatedTarget))hideShopPreview()">
+    <div class="mdt-mini-art" ${o.pid?`data-market52-pid="${esc(o.pid)}"`:''}>${o.art}${o.pid?market52Badge(o.pid):''}</div><div class="mdt-mini-name" title="${label}">${label}</div><div class="mdt-mini-status">${o.star?giIcon('star', 'width:12px;height:12px;vertical-align:-1px;margin-right:4px'):''}${esc(status)}</div>
+    <div class="mdt-mini-foot"><b>${esc(o.price||'')}</b>${action?`<button class="mdt-mini-buy" ${o.disabled?'disabled':''} onclick="${action}" aria-label="${verb} ${label}">${verb}</button>`:''}<button class="mdt-mini-info" aria-expanded="false" aria-label="Detalhes de ${label}" onclick="toggleShopPreview(this.closest('.mdt-mini'))">i</button></div>${o.equipment?equipmentCardExtras62(o.equipment):''}
+    <template class="mdt-mini-detail"><div class="mdt-preview-art">${o.art}</div><strong>${label}</strong>${o.detail||''}</template></article>`;
+}
+// P62: o medidor reflete temporadas ou usos reais, não uma animação decorativa.
+function equipmentMeter62(st){
+  if(!st?.owned)return '';
+  const pct=Math.round(Math.min(1,st.remaining/Math.max(1,st.max))*100),level=pct===0?'broken':pct<=35?'low':pct<=65?'mid':'high';
+  return `<div class="mdt62-wear ${level}"><div><span>Durabilidade</span><strong>${st.remaining}/${st.max} ${st.unit}</strong></div><progress aria-label="Durabilidade ${st.remaining} de ${st.max} ${st.unit}" max="${st.max}" value="${st.remaining}"></progress></div>`;
+}
+function findRepairTools62(){
+  if(currentModal!=='loja')return;
+  shopQuery='Ferramentas';shopKind='all';shopPage=0;
+  const search=$('mdt-shop-search');if(search)search.value=shopQuery;
+  applyShopCatalog();
+  const target=document.querySelector('[data-equipment="ferramentas"] .mdt-mini-buy');if(target){target.scrollIntoView({block:'nearest'});target.focus({preventScroll:true});}
+}
+function equipmentCardExtras62(eid){
+  const p=holderPlayer(),st=MdT.equipmentCondition(p,eid);
+  if(!st?.owned)return '';
+  let info='';
+  if(eid==='ferramentas')info='<small class="mdt62-repair-note">1 conjunto por reparo. Não se autorepara.</small>';
+  else if(st.worn){
+    const tools=MdT.eqLv(p,'ferramentas'),enabled=canUse()&&tools>0&&!Net.enabled;
+    info=`<button type="button" class="mdt62-repair-btn" ${enabled?'':'disabled'} onclick="onRepairEquipment62('${eid}')" aria-label="Reparar ${esc(MdT.equipment[eid].name)}">${st.damaged?'Reativar':'Reparar'} · 1 conjunto</button><small class="mdt62-repair-note">${Net.enabled?'Reparo indisponível online nesta prévia.':tools?('Ferramentas: '+tools+' conjunto(s)'):'Compre Ferramentas para consertar.'}</small>${!Net.enabled&&!tools?'<button class="mdt62-tools-link" type="button" onclick="findRepairTools62()">Ver Ferramentas</button>':''}`;
+  }
+  return `<div class="mdt62-equipment-info">${equipmentMeter62(st)}${info}</div>`;
+}
+function shopCatalog(cards) {
+  return `<div class="mdt-catalog-tools"><input id="mdt-shop-search" type="search" aria-label="Pesquisar itens" placeholder="Pesquisar itens…" value="${esc(shopQuery)}" oninput="shopCatalogFilter(this.value,shopKind)">${currentShopTab==='producao'?`<select aria-label="Tipo de produção" onchange="shopCatalogFilter(shopQuery,this.value)"><option value="all" ${shopKind==='all'?'selected':''}>Todos os tipos</option><option value="plant" ${shopKind==='plant'?'selected':''}>Cultivos</option><option value="animal" ${shopKind==='animal'?'selected':''}>Animais</option></select>`:''}<div class="mdt-page-controls"><button id="mdt-shop-prev" aria-label="Página anterior" onclick="shopChangePage(-1)">‹</button><span id="mdt-shop-count" aria-live="polite">${cards.length} itens</span><button id="mdt-shop-next" aria-label="Próxima página" onclick="shopChangePage(1)">›</button></div></div><div id="mdt-catalog" class="mdt-catalog">${cards.join('')}</div><p id="mdt-shop-empty" hidden>Nenhum item encontrado.</p><aside class="mdt-shop-preview" id="mdt-shop-preview" hidden></aside>`;
+}
+
+
+/* ═══ RF-029/RN-016: pausa de regras (engine congela, UI trava fechar) ═══ */
+async function rulesEnterSelf() {
+  // eu abri: registro no motor local ou no servidor
+  if (Net.enabled) {
+    const res = await Net.act('openRules', []);
+    if (!res.ok) return; // outro já abriu — o evento remoto vai me travar como leitor
+    rulesByMe = true;
+    rulesUIStart(localPlayerName(), null, true);
+  } else {
+    const res = MdT.openRules(game, holderPlayer()?.id ?? 0, localPlayerName());
+    if (!res.ok) return;
+    rulesByMe = true;
+    rulesUIStart(localPlayerName(), null, true);
+  }
+  paused = true;
+  stopTimer(); // RF-029: não conta tempo enquanto todos leem
+  render();
+}
+function localPlayerName() { return holderPlayer()?.name || 'Você'; }
+/** Equaliza o lado remoto: o servidor avisou via evento rulesOpen/rulesClose. */
+function rulesEnterRemote(ev) {
+  if (game && game.rulesOpen && game.rulesOpen.by === (Net.seat ?? -1)) rulesByMe = true;
+  rulesByMe = !!(ev && Net.seat != null && ev.by === Net.seat);
+  rulesUIStart(ev && ev.name ? ev.name : 'Um jogador', ev && ev.until, rulesByMe);
+  paused = true;
+  stopTimer();
+  if (currentModal !== 'regras') { // a janela abre para TODOS os jogadores (RF-029 c)
+    if (currentModal) onCloseModal();
+    closeGameMenu();
+    $('modal-panel')?.classList.remove('panel-caderno','panel-card-store','panel-loja','panel-slate');
+    currentModal = 'regras';
+    $('main-modal').classList.add('open');
+    $('modal-body').scrollTop=0;
+    if ($('modal-title')) $('modal-title').textContent = MODAL_TITLES.regras;
+    if ($('modal-body')) $('modal-body').innerHTML = giReplace(buildRegras());
+  }
+  updateRulesModalLock();
+  render();
+}
+function rulesUIStart(name, untilTs, isOpener) {
+  rulesOpenerName = name;
+  clearInterval(rulesInterval);
+  const deadline = untilTs ? untilTs : Date.now() + 60000;
+  const banner = $('rules-banner');
+  if (banner) banner.style.display = 'flex';
+  const setSub = (r) => {
+    const sub = $('rules-banner-sub');
+    if (sub) sub.textContent = `${name} ${name === localPlayerName() && isOpener ? '(você) ' : ''}está lendo as regras · jogo em pausa para todos`;
+  };
+  rulesRemain = Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
+  setSub(rulesRemain);
+  renderRulesCount();
+  rulesInterval = setInterval(() => {
+    rulesRemain = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    renderRulesCount();
+    if (rulesRemain <= 0) { clearInterval(rulesInterval); rulesInterval = null; rulesTimeoutClose(); }
+  }, 500);
+}
+function modalRulesTime58() {
+  const label=$('mdt58-rules-time'); if(!label)return;
+  label.hidden=currentModal!=='regras'||rulesRemain==null;
+  label.textContent=label.hidden?'':`${rulesByMe?'Você':rulesOpenerName||'Outro jogador'} abriu as regras · pausa de até ${rulesRemain}s`;
+}
+function renderRulesCount() {
+  modalRulesTime58();
+  const c = $('rules-count'); if (c) c.textContent = `${rulesRemain}s`;
+  const t = $('rules-banner-title');
+  if (t) t.innerHTML = rulesOpenerName ? `${giIcon('scroll')} ${esc(rulesOpenerName)} abriu as regras` : `${giIcon('scroll')} Regras abertas`;
+}
+async function rulesTimeoutClose() {
+  // RN-016: 1 minuto lido → a janela se fecha sozinha para todos
+  if (Net.enabled) { try { await Net.act('closeRules', []); } catch (e) { /* servidor fecha sozinho */ } }
+  else if (game && game.rulesOpen) MdT.closeRules(game); // expiração ignora a trava
+  if (game && game.rulesOpen == null) rulesUIClose();
+  else if (!Net.enabled) rulesUIClose();
+}
+function rulesExitSelf() {
+  if (Net.enabled) Net.act('closeRules', []).then(res => { if (!res.ok) showToast('Regras', res.reason, 'warning'); }).catch(() => {});
+  else MdT.closeRules(game, holderPlayer()?.id ?? 0);
+  rulesByMe = false;
+  rulesUIClose();
+}
+function rulesRemoteClose() {
+  if (!game || !game.rulesOpen) rulesUIClose();
+}
+function rulesUIClose() {
+  clearInterval(rulesInterval); rulesInterval = null;
+  rulesRemain = null; rulesOpenerName = null; rulesByMe = false;
+  const banner = $('rules-banner'); if (banner) banner.style.display = 'none';
+  if (currentModal === 'regras') { $('main-modal').classList.remove('open'); currentModal = null; }
+  updateRulesModalLock();
+  if (!Net.enabled && game) { // retoma a partida local
+    paused = false;
+    if (isHuman() && game.hasRolled) startTimer(true);
+    render(); pump();
+  } else { if (!$('season-overlay')?.classList.contains('open') && !game?.gameOver) paused=false; render(); }
+}
+function updateRulesModalLock() {
+  modalRulesTime58();
+  // trava o ✕ Fechar para quem NÃO abriu (RF-029 d)
+  const hdr = document.querySelector('#main-modal .modal-hdr .btn-red');
+  if (hdr && currentModal === 'regras' && game && game.rulesOpen && !rulesByMe) {
+    hdr.disabled = true;
+    hdr.title = 'Somente quem abriu as regras pode fechar (aguarde o contador)';
+  } else if (hdr) { hdr.disabled = false; hdr.title = ''; }
+}
+let plot65Preference=null,plot65Expanded=null,plot65LastSound=0;
+try{const v=localStorage.getItem('mdt-plot65');if(v==='plots'||v==='cards')plot65Preference=v}catch(e){}
+function plot65Mode(){return plot65Preference?plot65Preference==='plots':matchMedia('(max-width:900px)').matches;}
+function plot65Sync(){
+ const grid=$('farm-grid'), btn=$('plot65-mode'),hint=$('plot65-hint');
+ if(!grid||!btn)return;
+ const enabled=plot65Mode();grid.classList.toggle('plot65-mode',enabled);
+ btn.setAttribute('aria-pressed',String(enabled));btn.textContent=enabled?'Todos os cartões':'Vista da fazenda';
+ hint.hidden=!enabled;
+ grid.querySelectorAll('.farm52-shell').forEach(el=>{
+  const b=el.querySelector('.farm-tile');if(!b)return;
+  const open=enabled&&b.dataset.pid===plot65Expanded;
+  el.classList.toggle('plot65-expanded',open);
+  if(enabled)b.setAttribute('aria-expanded',String(open));else b.removeAttribute('aria-expanded');
+ });
+ if(!grid.style.getPropertyValue('--plot65-landscape')&&typeof rules64ArtFiles!=='undefined')
+  grid.style.setProperty('--plot65-landscape','url("'+rules64ArtFiles['rule-clima']+'")');
+}
+function togglePlot65(){
+ plot65Preference=plot65Mode()?'cards':'plots';plot65Expanded=null;
+ try{localStorage.setItem('mdt-plot65',plot65Preference)}catch(e){}
+ plot65Sync();sfx('click');
+}
+window.addEventListener('resize',()=>{if(plot65Preference===null&&game)plot65Sync()},{passive:true});
+function plot65Sound(pid){
+ const id={boi:'cow',vacaLeite:'cow',frango:'hens',porco:'pig'}[pid];
+ if(!id||!soundOn||!ambientVol||!fauna58Vol)return;
+ const now=performance.now();if(now-plot65LastSound<800)return;
+ plot65LastSound=now;
+ ensureAudio();ambient.sync();
+ if(ambient.node)void ambient.play(ambient.node,id,.27,{animal:true,rate:1});
+}
+function onSelectProduct(pid, modal) {
+  if(modal){selectedProduct=pid;$('modal-body').innerHTML=giReplace(buildLoja());render();return;}
+  const p=active(), grid=$('farm-grid');if(!p||!grid||!p.productions[pid])return;
+  selectedProduct=pid;
+  if(plot65Mode()){plot65Expanded=plot65Expanded===pid?null:pid;if(plot65Expanded)plot65Sound(pid);}
+  grid.querySelectorAll('.farm-tile').forEach(b=>{
+    const chosen=b.dataset.pid===pid;b.classList.toggle('selected',chosen);b.setAttribute('aria-pressed',String(chosen));
+  });
+  grid._plot65HTML=null;
+  plot65Sync();
+  renderSidebar();renderTreatmentGuide();tutorial36Update();
+}
+
+/* ═══════════════════ RENDER ═════════════════════════════════ */
+const noticeSeen=new Set();let currentEffectNotice=null;
+function noticeKey(p,n){return 'mdt-notice:'+String(game?.noticeSession||'legacy')+':'+p.id+':'+n.id;}
+function isNoticeSeen(key){if(noticeSeen.has(key))return true;try{return sessionStorage.getItem(key)==='1';}catch{return false;}}
+// P65: boletim local, sem alterações no motor nem no protocolo online.
+let bulletin65State=null;
+function bulletin65Pausing(){
+ return !!(!Net.enabled&&bulletin65State&&game===bulletin65State.game&&game?.activePlayer===bulletin65State.seat&&isHuman()&&!$('mdt-effect-overlay')?.hidden);
+}
+function bulletin65Reset(){
+ const ov=$('mdt-effect-overlay');if(!ov||!ov.classList.contains('bulletin65')){bulletin65State=null;return;}

@@ -1,0 +1,500 @@
+  };
+
+  const productIds = ['soja', 'milho', 'cafe', 'cana', 'arroz', 'tomate', 'laranja', 'mandioca', 'boi', 'vacaLeite', 'frango', 'porco', 'tilapia', 'ovelha', 'cabra', 'abelha'];
+  const byproductIds = ['ovos', 'leite', 'cachaca', 'la', 'carne', 'couro'];
+
+  // ── Tabela de produtos (conteúdo legado preservado) ─────────
+  const products = {
+    soja:      { id: 'soja',      name: 'Soja',          icon: '🌱', kind: 'plant',  unit: 'saca 60kg',  buyCost: 18000, baseSell: 135,  supermarketBuy: 172,  yield: 85,   cycle: [2, 4, 6],    water: 5, energy: 2, feed: 0, vet: 0,   alivePoints: 7,  processedName: 'óleo/farelo',       processedYield: 0.55, processedPrice: 240,  pest: 'ferrugem',       climate: { seca: 0.7,  chuvas: 1.12 }, note: 'Bom fluxo. Sofre ferrugem e preço internacional.' },
+    milho:     { id: 'milho',     name: 'Milho',         icon: '🌽', kind: 'plant',  unit: 'saca 60kg',  buyCost: 12000, baseSell: 62,   supermarketBuy: 88,   yield: 130,  cycle: [1, 3, 5],    water: 6, energy: 2, feed: 0, vet: 0,   alivePoints: 5,  processedName: 'fubá/ração',        processedYield: 0.7,  processedPrice: 118,  pest: 'lagarta',        climate: { seca: 0.62, chuvas: 1.2 },  note: 'Alimenta equipe. Seca e lagarta reduzem muito.' },
+    cafe:      { id: 'cafe',      name: 'Café',          icon: '☕', kind: 'plant',  unit: 'saca 60kg',  buyCost: 26000, baseSell: 980,  supermarketBuy: 1220, yield: 14,   cycle: [5, 6],       water: 4, energy: 3, feed: 0, vet: 0,   alivePoints: 12, processedName: 'café torrado',        processedYield: 0.72, processedPrice: 1650, pest: 'broca',          climate: { frio: 0.55, chuvas: 1.05 }, note: 'Alto valor e alto risco: geada, broca.' },
+    cana:      { id: 'cana',      name: 'Cana',          icon: '🎋', kind: 'plant',  unit: 'tonelada',   buyCost: 22000, baseSell: 155,  supermarketBuy: 210,  yield: 115,  cycle: [3, 4, 6],    water: 7, energy: 4, feed: 0, vet: 0,   alivePoints: 8,  processedName: 'cachaça/açúcar',      processedYield: 0.65, processedPrice: 380,  pest: 'broca',          climate: { seca: 0.7,  calor: 1.1 },   note: 'Excelente para cachaça. Exige água e energia.' },
+    arroz:     { id: 'arroz',     name: 'Arroz',         icon: '🍚', kind: 'plant',  unit: 'saca 50kg',  buyCost: 15000, baseSell: 105,  supermarketBuy: 142,  yield: 95,   cycle: [1, 2, 4],    water: 9, energy: 3, feed: 0, vet: 0,   alivePoints: 6,  processedName: 'arroz beneficiado',   processedYield: 0.8,  processedPrice: 170,  pest: 'fungo',          climate: { seca: 0.45, chuvas: 1.15 }, note: 'Muito alimento, mas conta de água é alta.' },
+    tomate:    { id: 'tomate',    name: 'Tomate',        icon: '🍅', kind: 'plant',  unit: 'cx 20kg',    buyCost: 9000,  baseSell: 82,   supermarketBuy: 130,  yield: 160,  cycle: [1, 3],       water: 5, energy: 2, feed: 0, vet: 0,   alivePoints: 5,  processedName: 'molho',               processedYield: 0.5,  processedPrice: 190,  pest: 'fungo',          climate: { calor: 0.8, chuvas: 0.82 }, note: 'Gira rápido. Fungos e chuva dão prejuízo.' },
+    laranja:   { id: 'laranja',   name: 'Laranja',       icon: '🍊', kind: 'plant',  unit: 'cx 40kg',    buyCost: 17000, baseSell: 54,   supermarketBuy: 92,   yield: 220,  cycle: [2, 5],       water: 5, energy: 2, feed: 0, vet: 0,   alivePoints: 8,  processedName: 'suco',                processedYield: 0.6,  processedPrice: 130,  pest: 'fungo',          climate: { frio: 0.75, chuvas: 1.08 }, note: 'Boa para suco. Doença aperta margem.' },
+    mandioca:  { id: 'mandioca',  name: 'Mandioca',      icon: '🥔', kind: 'plant',  unit: 'tonelada',   buyCost: 8000,  baseSell: 720,  supermarketBuy: 950,  yield: 16,   cycle: [1, 4, 6],    water: 2, energy: 1, feed: 0, vet: 0,   alivePoints: 4,  processedName: 'farinha',             processedYield: 0.35, processedPrice: 1800, pest: 'lagarta',        climate: { seca: 1.05, chuvas: 0.95 }, note: 'Resiliente. Pontua pouco sem processar.' },
+    boi:       { id: 'boi',       name: 'Boi de corte',  icon: '🐂', kind: 'animal', unit: 'arroba',     buyCost: 48000, baseSell: 235,  supermarketBuy: 330,  yield: 42,   cycle: [4, 6],       water: 8, energy: 2, feed: 10, vet: 450, alivePoints: 14, processedName: 'carne embalada',      processedYield: 0.72, processedPrice: 520,  pest: 'carrapato',      climate: { seca: 0.8,  frio: 0.9 },    note: 'Grande pontuação. Vet caro, muita ração.' },
+    vacaLeite: { id: 'vacaLeite', name: 'Vaca leiteira', icon: '🐄', kind: 'animal', unit: 'litro',      buyCost: 32000, baseSell: 2.6,  supermarketBuy: 5.2,  yield: 2600, cycle: [2, 3, 5],    water: 7, energy: 4, feed: 8, vet: 380, alivePoints: 11, processedName: 'leite',               processedYield: 0.1,  processedPrice: 34,   pest: 'carrapato',      climate: { calor: 0.82, frio: 0.92 },  note: 'Receita recorrente. Vet, comida e ordenha.' },
+    frango:    { id: 'frango',    name: 'Frango',        icon: '🐔', kind: 'animal', unit: 'kg vivo',    buyCost: 7000,  baseSell: 6.2,  supermarketBuy: 12.5, yield: 1800, cycle: [1, 2, 3],    water: 3, energy: 5, feed: 6, vet: 120, alivePoints: 4,  processedName: 'frango resfriado',    processedYield: 0.78, processedPrice: 15.5, pest: 'virusAviario',   climate: { calor: 0.9 },               note: 'Retorno rápido. Energia, ração e gripe.' },
+    porco:     { id: 'porco',     name: 'Suínos',        icon: '🐖', kind: 'animal', unit: 'kg vivo',    buyCost: 16000, baseSell: 7.8,  supermarketBuy: 16.5, yield: 1700, cycle: [2, 4],       water: 5, energy: 4, feed: 9, vet: 250, alivePoints: 8,  processedName: 'embutidos',           processedYield: 0.65, processedPrice: 28,   pest: 'mosca',          climate: { calor: 0.88 },              note: 'Processados valem muito. Ração e sanidade.' },
+    tilapia:   { id: 'tilapia',   name: 'Tilápia',       icon: '🐟', kind: 'animal', unit: 'kg',         buyCost: 14000, baseSell: 9.5,  supermarketBuy: 24,   yield: 1300, cycle: [3, 5],       water: 6, energy: 4, feed: 5, vet: 180, alivePoints: 7,  processedName: 'filé',                processedYield: 0.35, processedPrice: 42,   pest: 'parasitaPeixe',  climate: { frio: 0.72, calor: 1.05 },  note: 'Filé tem margem alta. Frio e parasitas machucam.' },
+    ovelha:    { id: 'ovelha',    name: 'Ovelhas',       icon: '🐑', kind: 'animal', unit: 'kg lã',      buyCost: 12000, baseSell: 18,   supermarketBuy: 32,   yield: 380,  cycle: [3, 6],       water: 3, energy: 1, feed: 4, vet: 160, alivePoints: 7,  processedName: 'lã lavada',           processedYield: 0.55, processedPrice: 48,   pest: 'carrapato',      climate: { frio: 1.15, calor: 0.8 },   note: 'Bem no frio. Sofre no calor e carrapato.' },
+    cabra:     { id: 'cabra',     name: 'Cabras',        icon: '🐐', kind: 'animal', unit: 'litro leite', buyCost: 10000, baseSell: 4.1,  supermarketBuy: 8.8,  yield: 1000, cycle: [1, 5],       water: 2, energy: 1, feed: 3, vet: 140, alivePoints: 6,  processedName: 'leite de cabra',      processedYield: 0.12, processedPrice: 62,   pest: 'carrapato',      climate: { seca: 1.05, frio: 0.9 },    note: 'Rústica e eficiente. Escala menor que vaca.' },
+    abelha:    { id: 'abelha',    name: 'Abelhas',       icon: '🐝', kind: 'animal', unit: 'kg mel',     buyCost: 6000,  baseSell: 18,   supermarketBuy: 34,   yield: 420,  cycle: [4, 5, 6],    water: 1, energy: 1, feed: 0, vet: 50,  alivePoints: 5,  processedName: 'mel premium',         processedYield: 0.85, processedPrice: 45,   pest: 'fungo',          climate: { frio: 0.55, chuvas: 1.2 },  note: 'Poliniza lavouras. Inverno derruba produção.' },
+  };
+  const productTiming = {
+    soja: { first: 2, peak: 3 }, milho: { first: 2, peak: 3 }, cafe: { first: 4, peak: 6 }, cana: { first: 3, peak: 5 },
+    arroz: { first: 2, peak: 3 }, tomate: { first: 2, peak: 2 }, laranja: { first: 4, peak: 6 }, mandioca: { first: 3, peak: 4 },
+    boi: { first: 5, peak: 7, reproAge: 6, reproCycle: 4 }, vacaLeite: { first: 4, peak: 6, reproAge: 6, reproCycle: 4 },
+    frango: { first: 2, peak: 3, reproAge: 3, reproCycle: 3 }, porco: { first: 3, peak: 4, reproAge: 4, reproCycle: 3 },
+    tilapia: { first: 3, peak: 4, reproAge: 4, reproCycle: 3 }, ovelha: { first: 3, peak: 4, reproAge: 4, reproCycle: 4 },
+    cabra: { first: 3, peak: 4, reproAge: 4, reproCycle: 3 }, abelha: { first: 2, peak: 3, reproAge: 3, reproCycle: 4 },
+  };
+  const byproducts = {
+    ovos: { name: 'Ovos', icon: '🥚', unit: 'dúzia', sellPrice: 18 }, leite: { name: 'Leite', icon: '🥛', unit: 'litro', sellPrice: 2.8 },
+    cachaca: { name: 'Cachaça', icon: '🍶', unit: 'litro', sellPrice: 12 }, la: { name: 'Lã', icon: '🧶', unit: 'kg', sellPrice: 22 },
+    carne: { name: 'Carne', icon: '🥩', unit: 'kg', sellPrice: 28 }, couro: { name: 'Couro', icon: '🫙', unit: 'm²', sellPrice: 45 },
+  };
+  const productByproducts = { boi: ['carne', 'couro'], vacaLeite: ['leite'], frango: ['ovos', 'carne'], porco: ['carne'], ovelha: ['la', 'carne'], cabra: ['leite'], cana: ['cachaca'] };
+  const pests = {
+    lagarta: { name: 'Lagarta', cost: 1800 }, ferrugem: { name: 'Ferrugem', cost: 2600 }, broca: { name: 'Broca', cost: 2200 },
+    fungo: { name: 'Fungos', cost: 1600 }, carrapato: { name: 'Carrapato', cost: 1900 }, mosca: { name: 'Mosca', cost: 1700 },
+    virusAviario: { name: 'Vírus aviário', cost: 2400 }, parasitaPeixe: { name: 'Parasita peixe', cost: 2100 },
+  };
+  // seasonsLife: vida útil em temporadas (RN-011, RF-012).
+  const equipment = {
+    trator:       { id: 'trator',       name: 'Trator',          icon: '🚜', cost: 28000, monthly: 1200, energyPerTurn: 4, seasonsLife: 3, text: '+18% produção vegetal. Dura 3 temporadas.' },
+    irrigacao:    { id: 'irrigacao',    name: 'Irrigação',       icon: '🚿', cost: 22000, monthly: 900,  energyPerTurn: 3, seasonsLife: 4, text: 'Reduz perdas de seca. Dura 4 temporadas.' },
+    ordenhadeira: { id: 'ordenhadeira', name: 'Ordenhadeira',    icon: '🥛', cost: 18000, monthly: 750,  energyPerTurn: 2, seasonsLife: 2, text: '+20% leite. Dura 2 temporadas.' },
+    estufa:       { id: 'estufa',       name: 'Estufa',          icon: '🏡', cost: 24000, monthly: 1100, energyPerTurn: 3, seasonsLife: 3, text: 'Protege contra frio/chuva. Dura 3 temporadas.' },
+    drone:        { id: 'drone',        name: 'Drone',           icon: '🛰️', cost: 16000, monthly: 500,  energyPerTurn: 2, seasonsLife: 2, text: 'Reduz chance de pragas. Dura 2 temporadas.' },
+    solar:        { id: 'solar',        name: 'Energia Solar',   icon: '☀️', cost: 26000, monthly: 0,    energyPerTurn: 0, seasonsLife: 4, text: 'Corta 45% de energia. Dura 4 temporadas.' },
+    tanque:       { id: 'tanque',       name: 'Tanque Resfriado', icon: '🧊', cost: 15000, monthly: 600, energyPerTurn: 2, seasonsLife: 3, text: '+15% leite, peixe e carnes. Dura 3 temporadas.' },
+    ferramentas:  { id: 'ferramentas',  name: 'Ferramentas',     icon: '🧰', cost: 9000,  monthly: 300,  energyPerTurn: 1, seasonsLife: 2, text: '+8% produção geral. Dura 2 temporadas.' },
+    fogao:        { id: 'fogao',        name: 'Fogão Industrial', icon: '🔥', cost: 45000, monthly: 0,    energyPerTurn: 0, usesLife: 4, energyPerUse: 8, text: 'Caro e essencial: receitas de forno ficam prontas em 1 rodada (até 4 por uso). Dura 4 usos, gastando 8 ⚡ por uso.' },
+  };
+  const employees = {
+    agronomo:    { id: 'agronomo',    name: 'Agrônomo',    icon: '🧑‍🔬', salary: 5200, hunger: 2, text: '+12% lavouras, reduz pragas vegetais.' },
+    vaqueiro:    { id: 'vaqueiro',    name: 'Vaqueiro',    icon: '🤠', salary: 4200, hunger: 2, text: '+10% animais grandes.' },
+    operador:    { id: 'operador',    name: 'Operador',    icon: '👷', salary: 4800, hunger: 2, text: 'Aumenta eficiência de equipamentos.' },
+    veterinario: { id: 'veterinario', name: 'Veterinário', icon: '🩺', salary: 6800, hunger: 2, text: 'Reduz 55% do custo veterinário.' },
+    vendedor:    { id: 'vendedor',    name: 'Vendedor',    icon: '🧑‍💼', salary: 4600, hunger: 1, text: '+8% preço de venda.' },
+    cozinheira:  { id: 'cozinheira',  name: 'Cozinheira',  icon: '👩‍🍳', salary: 3200, hunger: 1, text: 'Reduz energia e custo de alimentação. Habilita a produção de Produtos Especiais.' },
+    vendedorLoja: { id: 'vendedorLoja', name: 'Serviço de Lojas', icon: '🏪', salary: 5400, hunger: 1, text: 'Vendedor de Loja: habilita a VENDA de Produtos Especiais (+3 pts por unidade).' },
+    queijeiro:   { id: 'queijeiro',   name: 'Queijeiro',   icon: '🧀', salary: 3600, hunger: 1, text: 'Mestre do leite: habilita a fabricação de Queijo (exigido na receita, fora a Cozinheira).' },
+  };
+  // ── RF-056 (RN-029): Produtos Especiais — receitas que unem produtos PROCESSADOS.
+  // cat: 'forno' (Quitandas de Forno) · 'mesa' (Mesa Posta). needs: processed[pid] consumido por unidade.
+  // RN-035: rounds = rodadas de espera · maxYield = máx. itens por produção · stove = exige Fogão (RN-036) · reqEmp = funcionário extra.
+  const specialProducts = [
+    { id: 'paoQueijo',   name: 'Pão de Queijo da Fazenda',   icon: '🥖', cat: 'forno', recipeCost: 4000, needs: { vacaLeite: 2, milho: 1 }, price: 2600, stove: true, rounds: 1, maxYield: 4, text: 'Quitanda quentinha com 2 leites e 1 fubá da casa. Vai ao fogão: pronta em 1 rodada (até 4).' },
+    { id: 'boloMilho',   name: 'Bolo de Milho da Roça',      icon: '🍰', cat: 'forno', recipeCost: 3500, needs: { milho: 2, abelha: 1 },    price: 2100, stove: true, rounds: 1, maxYield: 4, text: 'Bolo fofinho de fubá com mel premium do apiário. Vai ao fogão: pronto em 1 rodada (até 4).' },
+    { id: 'queijo',      name: 'Queijo de Fazenda',          icon: '🧀', cat: 'laticinio', recipeCost: 3800, needs: { vacaLeite: 2 }, price: 1150, rounds: 1, maxYield: 2, reqEmp: 'queijeiro', text: 'Cura artesanal do Queijeiro: 2 porções ficam prontas em 1 rodada.' },
+    { id: 'doceLeite',   name: 'Doce de Leite Cremoso',      icon: '🍮', cat: 'laticinio', recipeCost: 3000, needs: { vacaLeite: 2 }, price: 950,  rounds: 2, maxYield: 3, text: 'Ponto certo de tacho descansado: rende até 3 potes em 2 rodadas.' },
+    { id: 'cafeQueijo',  name: 'Café com Queijo Supremo',    icon: '☕', cat: 'mesa',  recipeCost: 6000, needs: { cafe: 1, vacaLeite: 1 },  price: 3400, text: 'Combo mineiro: café torrado + queijo da fazenda.' },
+    { id: 'cachacaPrem', name: 'Cachaça Envelhecida Premiada', icon: '🥃', cat: 'mesa', recipeCost: 7000, needs: { cana: 2, abelha: 1 },    price: 3900, rounds: 4, maxYield: 3, text: 'Cachaça do alambique adoçada com mel premium. Envelhece 4 rodadas (até 3 porções).' },
+  ];
+  specialProducts.push(...[{"id": "mixGraos", "name": "Mistura premium de grãos", "icon": "🏪", "cat": "forno", "recipeCost": 3500, "needs": {"soja": 2, "arroz": 2}, "price": 5100, "rounds": 1, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 1 rodada(s).", "artProduct": "soja"}, {"id": "molhoTomate", "name": "Molho artesanal de tomate", "icon": "🏪", "cat": "forno", "recipeCost": 3500, "needs": {"tomate": 3}, "price": 3200, "rounds": 1, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 1 rodada(s).", "artProduct": "tomate"}, {"id": "sucoNatural", "name": "Suco natural engarrafado", "icon": "🏪", "cat": "mesa", "recipeCost": 3500, "needs": {"laranja": 3}, "price": 2900, "rounds": 1, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 1 rodada(s).", "artProduct": "laranja"}, {"id": "farinhaTorra", "name": "Farinha de mandioca torrada", "icon": "🏪", "cat": "forno", "recipeCost": 3500, "needs": {"mandioca": 3}, "price": 2400, "rounds": 1, "maxYield": 4, "text": "Produção comercial: até 4 unidades em 1 rodada(s).", "artProduct": "mandioca"}, {"id": "corteBovino", "name": "Cortes bovinos selecionados", "icon": "🏪", "cat": "mesa", "recipeCost": 5000, "needs": {"boi": 3}, "price": 5600, "rounds": 1, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 1 rodada(s).", "artProduct": "boi"}, {"id": "kitDefumado", "name": "Kit de defumados suínos", "icon": "🏪", "cat": "mesa", "recipeCost": 5000, "needs": {"porco": 3}, "price": 4300, "rounds": 2, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 2 rodada(s).", "artProduct": "porco"}, {"id": "kitFrango", "name": "Kit de frango temperado", "icon": "🏪", "cat": "mesa", "recipeCost": 3500, "needs": {"frango": 3}, "price": 2800, "rounds": 1, "maxYield": 4, "text": "Produção comercial: até 4 unidades em 1 rodada(s).", "artProduct": "frango"}, {"id": "filePeixe", "name": "Filés de tilápia selecionados", "icon": "🏪", "cat": "mesa", "recipeCost": 3500, "needs": {"tilapia": 3}, "price": 3300, "rounds": 1, "maxYield": 4, "text": "Produção comercial: até 4 unidades em 1 rodada(s).", "artProduct": "tilapia"}, {"id": "fioLa", "name": "Fios de lã artesanal", "icon": "🏪", "cat": "mesa", "recipeCost": 3500, "needs": {"ovelha": 3}, "price": 3700, "rounds": 2, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 2 rodada(s).", "artProduct": "ovelha"}, {"id": "queijoCabra", "name": "Queijo de cabra maturado", "icon": "🏪", "cat": "laticinio", "recipeCost": 3500, "needs": {"cabra": 3}, "price": 4000, "rounds": 2, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 2 rodada(s).", "artProduct": "cabra"}, {"id": "melEspecial", "name": "Mel selecionado em potes", "icon": "🏪", "cat": "mesa", "recipeCost": 3500, "needs": {"abelha": 3}, "price": 3200, "rounds": 1, "maxYield": 4, "text": "Produção comercial: até 4 unidades em 1 rodada(s).", "artProduct": "abelha"}, {"id": "cafeReserva", "name": "Café torrado reserva", "icon": "🏪", "cat": "mesa", "recipeCost": 5000, "needs": {"cafe": 2}, "price": 4100, "rounds": 1, "maxYield": 3, "text": "Produção comercial: até 3 unidades em 1 rodada(s).", "artProduct": "cafe"}]);
+  const specialCategories = {
+    forno: { name: 'Quitandas de Forno', icon: '🔥' },
+    laticinio: { name: 'Laticínios & Curados', icon: '🥛' },
+    mesa:  { name: 'Mesa Posta & Boteco', icon: '🍽️' },
+  };
+  // ── RF-053 e (RN-027): bolsa de valores — tickers de brincadeira com
+  // grandeza e volatilidade parecidas com ações reais da bolsa brasileira.
+  const stocks = [
+    { id: 'VMIL3', name: 'Vale do Milho S.A.',        icon: '🌽', base: 62.40, vol: 0.030, desc: 'Gigante de grãos e farelo.' },
+    { id: 'AGBR4', name: 'AgroBrasil Fertilizantes',  icon: '🧪', base: 24.10, vol: 0.045, desc: 'Insumos para todo o Brasil plantar.' },
+    { id: 'BOIF3', name: 'Boi Gordo Frigorífico',     icon: '🐂', base: 17.85, vol: 0.050, desc: 'Exportadora de carne bovina.' },
+    { id: 'CAFE3', name: 'Café Forte Participações',  icon: '☕', base: 41.20, vol: 0.055, desc: 'Torrefação e exportação de café.' },
+    { id: 'USIN4', name: 'Usina Doçura do Vale',      icon: '🎋', base: 12.60, vol: 0.060, desc: 'Açúcar, etanol e cachaça.' },
+    { id: 'FRES3', name: 'AgroFresh Hortifruti',      icon: '🥬', base: 8.90,  vol: 0.070, desc: 'Vegetais frescos para capitais.' },
+  ];
+  // ── RF-061 (RN-020, nome novo RF-124): mesa do Saci — positive/negative 50/50.
+  // effect: chave aplicada pelo motor no momento do sorteio.
+  const jesterEvents = {
+    good: [
+      { id: 'jCash',  icon: '💰', text: 'O Saci achou um cofrinho enterrado: +R$ 8.000!' },
+      { id: 'jFeed',  icon: '🌾', text: 'O Saci dividiu a ração dele com você: +15 de ração!' },
+      { id: 'jWater', icon: '💧', text: 'O Saci abriu a comporta do açude: +25 de água!' },
+      { id: 'jCard',  icon: '🃏', text: 'O Saci tirou uma carta da manga para você: +1 carta grátis!' },
+    ],
+    bad: [
+      { id: 'jLoss',  icon: '🕳️', text: 'O Saci furou seu cofrinho: −R$ 6.000!' },
+      { id: 'jRat',   icon: '🐀', text: 'O Saci soltou ratos no celeiro: −12 de ração!' },
+      { id: 'jPest',  icon: '🦠', text: 'O Saci tropeçou e espalhou praga numa produção!' },
+      { id: 'jTear',  icon: '🎴', text: 'O Saci rasgou uma carta da sua mão sem querer!' },
+    ],
+  };
+  // ── RF-047: avatares padrão (arte vetorial gerada pela UI — plano B do D-20/D-32) ──
+  const defaultAvatars = [
+    { id: 'av1', gender: 'm', label: 'Zé do Sítio' }, { id: 'av2', gender: 'm', label: 'Capataz' },
+    { id: 'av3', gender: 'm', label: 'Engenheiro Agrônomo' }, { id: 'av4', gender: 'm', label: 'Vaqueiro' },
+    { id: 'av5', gender: 'f', label: 'Dona do Sítio' }, { id: 'av6', gender: 'f', label: 'Fazendeira Chefe' },
+    { id: 'av7', gender: 'f', label: 'Veterinária' }, { id: 'av8', gender: 'f', label: 'Cowgirl' },
+  ];
+  // ── RF-069: apelidos engraçados do campeão conforme a produção dominante ──
+  const championNicknames = {
+    boi:       { m: 'Rei do Gado',        f: 'Rainha do Gado',        joke: 'Parabéns, você é mesmo o(a) {t} — até o pasto bateu palma com os cascos!' },
+    vacaLeite: { m: 'Rei do Leite',       f: 'Rainha do Leite',       joke: 'Parabéns, {t}! Você ordenhou a concorrência sem dó!' },
+    frango:    { m: 'Imperador dos Ovos', f: 'Imperatriz dos Ovos',   joke: 'Parabéns, {t}! Seus ovos de ouro aposentaram a galinha!' },
+    soja:      { m: 'Barão da Soja',      f: 'Baronesa da Soja',      joke: 'Parabéns, {t}! A soja subiu e você surfou na saca!' },
+    cafe:      { m: 'Conde do Café',      f: 'Condessa do Café',      joke: 'Parabéns, {t}! Sua safra deixou o mercado acordado a noite inteira!' },
+    cana:      { m: 'Seu Cachaça',        f: 'Sinhá Cachaça',         joke: 'Parabéns, {t}! O alambique aposentou a tristeza da vila!' },
+    abelha:    { m: 'Rei do Mel',         f: 'Rainha do Mel',         joke: 'Parabéns, {t}! Lucro tão doce que dá até zumbido!' },
+    tomate:    { m: 'Duque do Tomate',    f: 'Duquesa do Tomate',     joke: 'Parabéns, {t}! Colheita tão vermelha que o ketchup pediu música!' },
+    milho:     { m: 'Coronel do Milho',   f: 'Coronela do Milho',     joke: 'Parabéns, {t}! Pamonha para todos — a conta vai para os perdedores!' },
+    porco:     { m: 'Dom Presunto',       f: 'Dona Presunto',         joke: 'Parabéns, {t}! Lucro de respeito, banha de primeira!' },
+    default:   { m: 'Fazendeiro Lendário', f: 'Fazendeira Lendária',  joke: 'Parabéns, {t}! Sua fazenda virou lenda até na cidade vizinha!' },
+  };
+  // Textos de missão corrigidos para corresponder ao que o motor avalia (B-10, B-11).
+  const missions = [
+    { id: 'leite',       name: 'Bacia Leiteira',    text: '3 lotes de vaca/cabra e tanque ou ordenhadeira.',              points: 22 },
+    { id: 'exportacao',  name: 'Exportador',        text: 'R$ 240 mil de receita com soja, café ou boi.',                 points: 24 },
+    { id: 'organico',    name: 'Orgânico',          text: '6 tipos de produção, máx. 1 controle químico em estoque.',     points: 26 },
+    { id: 'proteina',    name: 'Proteína Animal',   text: '5 lotes animais vivos sem déficit de ração na temporada.',     points: 22 },
+    { id: 'hortifruti',  name: 'Hortifruti',        text: 'Tomate/laranja/mandioca e R$ 90 mil em vendas processadas.',   points: 20 },
+    { id: 'energia',     name: 'Fazenda Eficiente', text: 'Solar, irrigação e lucro acima de R$ 80 mil.',                 points: 24 },
+    { id: 'diversidade', name: 'Biodiversidade',    text: '4 plantas, 3 animais e abelhas vivas.',                        points: 28 },
+    { id: 'processados', name: 'Agroindústria',     text: '4 produtos processados diferentes na temporada.',              points: 22 },
+  ];
+  // ── BARALHO (51 cartas — RN-005: o texto é o contrato) ──────
+  // type: bonus · defesa · mercado · sabotagem — rarity: comum · incomum · raro
+  // effect: chave do registro de efeitos do motor (MdT.CARD_EFFECTS).
+  const cardDeck = [
+    // ── 10 cartas originais (efeitos e brilhos preservados) ──
+    { name: 'Crédito Rural',            icon: '🏦', text: 'Receba R$ 18 mil para capital de giro.',              type: 'bonus',     effect: 'cash',           rarity: 'comum' },
+    { name: 'Compra de Ração',          icon: '🌾', text: 'Receba 18 unidades de ração sem pagar frete.',        type: 'bonus',     effect: 'feed',           rarity: 'comum' },
+    { name: 'Controle Integrado',       icon: '🧪', text: 'Ganhe 2 controles contra a praga dominante.',         type: 'defesa',    effect: 'pestControl',    rarity: 'incomum' },
+    { name: 'Safra Turbinada',          icon: '⚙️', text: '+20% de produção no próximo dado.',                   type: 'bonus',     effect: 'boost',          rarity: 'incomum' },
+    { name: 'Seguro Agrícola',          icon: '🛡️', text: 'Cancela o próximo desastre natural ou sabotagem.',    type: 'defesa',    effect: 'cancelDisaster', rarity: 'raro' },
+    { name: 'Outorga de Água',          icon: '💧', text: '35 créditos de água.',                                type: 'defesa',    effect: 'waterCredit',    rarity: 'comum' },
+    { name: 'Bônus de Energia',         icon: '🔋', text: '35 créditos de energia.',                             type: 'bonus',     effect: 'energyCredit',   rarity: 'comum' },
+    { name: 'Mutirão Veterinário',      icon: '🩺', text: 'Remove 2 pontos de praga de todas as produções e isenta o custo veterinário do mês.', type: 'defesa', effect: 'vet', rarity: 'raro' },
+    { name: 'Contrato de Supermercado', icon: '🛒', text: '+15% no valor da próxima venda.',                     type: 'mercado',   effect: 'market',         rarity: 'incomum' },
+    { name: 'Fiscalização no Rival',    icon: '📋', text: 'Sabotagem: jogador escolhido perde R$ 12 mil.',                   type: 'sabotagem', effect: 'sabotage',       rarity: 'raro' },
+    // ── 41 novas cartas (RF-018) ──
+    { name: 'Troco da Feira',           icon: '🪙', text: 'Receba R$ 9.000.',                                    type: 'bonus',     effect: 'cashSmall',      rarity: 'comum' },
+    { name: 'Prêmio Sustentável',       icon: '🌿', text: 'Receba R$ 8.000 se tiver até 1 controle químico em estoque; caso contrário, R$ 3.000.', type: 'bonus', effect: 'grantSustain', rarity: 'incomum' },
+    { name: 'Poupança Rural',           icon: '💰', text: 'Receba juros de 5% sobre seu caixa atual (máx. R$ 15.000).', type: 'bonus', effect: 'interest',       rarity: 'comum' },
+    { name: 'Consultoria Agronômica',   icon: '📊', text: 'Receba R$ 2.000 por tipo de produção da sua fazenda.', type: 'bonus',     effect: 'consultoria',    rarity: 'comum' },
+    { name: 'Silagem Comunitária',      icon: '🐄', text: 'Receba 40 unidades de ração.',                        type: 'bonus',     effect: 'feedBig',        rarity: 'incomum' },
+    { name: 'Açude Privativo',          icon: '🚿', text: 'Receba 70 créditos de água.',                         type: 'defesa',    effect: 'waterBig',       rarity: 'incomum' },
+    { name: 'Biodigestor',              icon: '♻️', text: 'Receba 70 créditos de energia.',                      type: 'bonus',     effect: 'energyBig',      rarity: 'incomum' },
+    { name: 'Leilão da Ceasa',          icon: '🎰', text: 'Sorteio: 20% de chance de +R$ 50.000; senão, +R$ 2.000.', type: 'bonus',  effect: 'jackpot',        rarity: 'raro' },
+    { name: 'Recuperação Judicial',     icon: '⚖️', text: 'Se seu caixa estiver negativo, quite até R$ 20.000 de dívida; senão, receba R$ 2.000.', type: 'bonus', effect: 'secondChance', rarity: 'raro' },
+    { name: 'Ordenha Extra',            icon: '🥛', text: 'Receba imediatamente 2 rodadas de subprodutos das suas produções maduras.', type: 'bonus', effect: 'byproductRush', rarity: 'incomum' },
+    { name: 'Colheita Antecipada',      icon: '🧺', text: 'Colha imediatamente 40% do rendimento base dos lotes maduros (sem dado).', type: 'bonus', effect: 'harvestNow', rarity: 'incomum' },
+    { name: 'Doação de Ração',          icon: '🎁', text: 'Receba 10 de ração e limpe a marca de déficit de ração da temporada.', type: 'defesa', effect: 'feedPardon', rarity: 'comum' },
+    { name: 'Safra Turbinada MAX',      icon: '🚀', text: '+50% de produção por 1 turno.',                       type: 'bonus',     effect: 'boostBig',       rarity: 'raro' },
+    { name: 'Irrigação de Precisão',    icon: '💦', text: 'Lavouras +25% de produção por 2 turnos.',             type: 'bonus',     effect: 'boostPlants',    rarity: 'incomum' },
+    { name: 'Ração Premium',            icon: '🥩', text: 'Animais +25% de produção por 2 turnos.',              type: 'bonus',     effect: 'boostAnimals',   rarity: 'incomum' },
+    { name: 'Mutirão de Colheita',      icon: '👨‍🌾', text: '+10% de produção geral por 2 turnos.',                type: 'bonus',     effect: 'workingParty',   rarity: 'comum' },
+    { name: 'Muda Adubada',             icon: '🌱', text: 'Suas plantas ganham +1 de idade (amadurecem).',       type: 'bonus',     effect: 'maturePlus',     rarity: 'comum' },
+    { name: 'Época de Acasalamento',    icon: '🐣', text: 'Cada tipo de animal adulto gera 1 lote filhote imediatamente (máx. 3).', type: 'bonus', effect: 'reproSeason', rarity: 'incomum' },
+    { name: 'Defensivo Aéreo',          icon: '✈️', text: 'Zere a praga de todas as suas produções.',            type: 'defesa',    effect: 'pestWipe',       rarity: 'raro' },
+    { name: 'Rede de Proteção',         icon: '🕸️', text: 'Ganhe um seguro e remova 1 ponto de praga de todas as produções.', type: 'defesa', effect: 'shieldAll', rarity: 'raro' },
+    { name: 'Estoque Estratégico',      icon: '📦', text: 'Ganhe 1 controle para cada praga que afeta suas produções atuais.', type: 'defesa', effect: 'pestStockStrat', rarity: 'incomum' },
+    { name: 'Cobertura de Lona',        icon: '⛺', text: 'O clima não reduz sua produção por 2 turnos.',        type: 'defesa',    effect: 'climateShield',  rarity: 'incomum' },
+    { name: 'Convênio Veterinário',     icon: '🏥', text: 'Custo veterinário zerado por 3 meses.',               type: 'defesa',    effect: 'vetPlan',        rarity: 'incomum' },
+    { name: 'Tarifa Rural',             icon: '🧾', text: 'Contas de água e energia com 50% de desconto por 3 meses.', type: 'defesa', effect: 'tariffPlan',   rarity: 'comum' },
+    { name: 'Programa Aprendiz',        icon: '🎓', text: 'Salários zerados no próximo fechamento.',             type: 'defesa',    effect: 'salaryFree',     rarity: 'comum' },
+    { name: 'Marmita Solidária',        icon: '🍱', text: 'Sua equipe não consome alimentos no próximo fechamento.', type: 'defesa', effect: 'mealFree',       rarity: 'comum' },
+    { name: 'Oficina Móvel',            icon: '🔧', text: 'Restaure a vida útil de todos os seus equipamentos.', type: 'defesa',    effect: 'equipRepair',    rarity: 'raro' },
+    { name: 'Apólice Premiada',         icon: '📜', text: 'Se você já tem seguro, receba R$ 6.000; senão, ganhe um seguro.', type: 'defesa', effect: 'insuranceRefund', rarity: 'incomum' },
+    { name: 'Feira de Agronegócio',     icon: '🏷️', text: '+25% no valor da sua próxima venda.',                 type: 'mercado',   effect: 'sellBonus25',    rarity: 'raro' },
+    { name: 'Selo Gourmet',             icon: '⭐', text: '+20% em vendas de processados por 2 turnos.',         type: 'mercado',   effect: 'procBoost',      rarity: 'incomum' },
+    { name: 'Quebra de Safra Global',   icon: '🌍', text: 'Todos os preços do mercado sobem +20% nesta rodada.', type: 'mercado',   effect: 'priceSpike',     rarity: 'raro' },
+    { name: 'Feira de Cartas',          icon: '🃏', text: 'Receba 2 cartas grátis (respeitando o limite da mão).', type: 'mercado', effect: 'cardFree',       rarity: 'comum' },
+    { name: 'Repasse de Contratos',     icon: '🔄', text: 'Troque toda a sua mão pelo mesmo número de cartas novas.', type: 'mercado', effect: 'swapCards',  rarity: 'comum' },
+    { name: 'Notícia Fresca',           icon: '📰', text: 'Sorteie um novo evento e um novo mercado imediatamente.', type: 'mercado', effect: 'reshuffleEvent', rarity: 'comum' },
+    { name: 'Semeadura de Nuvens',      icon: '🌧️', text: 'O clima desta rodada vira Chuvas.',                   type: 'mercado',   effect: 'weatherRain',    rarity: 'incomum' },
+    { name: 'Feirão de Insumos',        icon: '🏪', text: 'Desconto de 50% na próxima compra; se ativada em sua vez, o benefício é acertado no fechamento, inclusive sobre compra elegível já feita.',         type: 'mercado',   effect: 'discountShop',   rarity: 'incomum' },
+    { name: 'Frete Agendado',           icon: '🚚', text: 'Processe todo o seu estoque bruto saudável sem custo de energia.', type: 'mercado', effect: 'processFree', rarity: 'raro' },
+    { name: 'Praga Importada',          icon: '🦠', text: 'Sabotagem: jogador escolhido recebe +2 pontos de praga em uma produção aleatória dele.', type: 'sabotagem', effect: 'pestCurse', rarity: 'raro' },
+    { name: 'Auditoria Fiscal',         icon: '🕵️', text: 'Sabotagem: jogador escolhido paga 5% do caixa dele (mín. R$ 2.000).', type: 'sabotagem', effect: 'taxAudit',     rarity: 'raro' },
+    { name: 'Embargo Judicial',         icon: '🚫', text: 'Sabotagem: jogador escolhido não pode comprar nada no próximo turno dele.', type: 'sabotagem', effect: 'freezeLeader', rarity: 'raro' },
+    { name: 'Fiscalização Geral',       icon: '🚨', text: 'Sabotagem: todos os rivais pagam R$ 2.500; você recebe metade do arrecadado.', type: 'sabotagem', effect: 'fineAll', rarity: 'incomum' },
+
+    // F0942: expansão de cartas com regras declarativas e arte de referência.
+    {"name": "Cesta de Soja", "icon": "🌾", "text": "Jogador escolhido: Receba 21 unidades de estoque de Soja.", "type": "bonus", "effect": "exp_001", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 21, "pid": "soja"}]}},
+    {"name": "Avaria no estoque de Soja", "icon": "⚠️", "text": "Rival perde até 21 unidades de estoque de Soja. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_002", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 21, "pid": "soja"}]}},
+    {"name": "Cuidado local: Soja", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Soja.", "type": "defesa", "effect": "exp_003", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "soja"}]}},
+    {"name": "Reserva de Soja", "icon": "🌾", "text": "Jogador escolhido: Receba 42 unidades de estoque de Soja.", "type": "bonus", "effect": "exp_004", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 42, "pid": "soja"}]}},
+    {"name": "Cesta de Milho", "icon": "🌾", "text": "Jogador escolhido: Receba 32 unidades de estoque de Milho.", "type": "bonus", "effect": "exp_005", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 32, "pid": "milho"}]}},
+    {"name": "Avaria no estoque de Milho", "icon": "⚠️", "text": "Rival perde até 32 unidades de estoque de Milho. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_006", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 32, "pid": "milho"}]}},
+    {"name": "Cuidado local: Milho", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Milho.", "type": "defesa", "effect": "exp_007", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "milho"}]}},
+    {"name": "Reserva de Milho", "icon": "🌾", "text": "Jogador escolhido: Receba 64 unidades de estoque de Milho.", "type": "bonus", "effect": "exp_008", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 64, "pid": "milho"}]}},
+    {"name": "Cesta de Café", "icon": "🌾", "text": "Jogador escolhido: Receba 4 unidades de estoque de Café.", "type": "bonus", "effect": "exp_009", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 4, "pid": "cafe"}]}},
+    {"name": "Avaria no estoque de Café", "icon": "⚠️", "text": "Rival perde até 4 unidades de estoque de Café. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_010", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 4, "pid": "cafe"}]}},
+    {"name": "Cuidado local: Café", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Café.", "type": "defesa", "effect": "exp_011", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "cafe"}]}},
+    {"name": "Reserva de Café", "icon": "🌾", "text": "Jogador escolhido: Receba 8 unidades de estoque de Café.", "type": "bonus", "effect": "exp_012", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 8, "pid": "cafe"}]}},
+    {"name": "Cesta de Cana", "icon": "🌾", "text": "Jogador escolhido: Receba 29 unidades de estoque de Cana.", "type": "bonus", "effect": "exp_013", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 29, "pid": "cana"}]}},
+    {"name": "Avaria no estoque de Cana", "icon": "⚠️", "text": "Rival perde até 29 unidades de estoque de Cana. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_014", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 29, "pid": "cana"}]}},
+    {"name": "Cuidado local: Cana", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Cana.", "type": "defesa", "effect": "exp_015", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "cana"}]}},
+    {"name": "Reserva de Cana", "icon": "🌾", "text": "Jogador escolhido: Receba 58 unidades de estoque de Cana.", "type": "bonus", "effect": "exp_016", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 58, "pid": "cana"}]}},
+    {"name": "Cesta de Arroz", "icon": "🌾", "text": "Jogador escolhido: Receba 24 unidades de estoque de Arroz.", "type": "bonus", "effect": "exp_017", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 24, "pid": "arroz"}]}},
+    {"name": "Avaria no estoque de Arroz", "icon": "⚠️", "text": "Rival perde até 24 unidades de estoque de Arroz. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_018", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 24, "pid": "arroz"}]}},
+    {"name": "Cuidado local: Arroz", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Arroz.", "type": "defesa", "effect": "exp_019", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "arroz"}]}},
+    {"name": "Reserva de Arroz", "icon": "🌾", "text": "Jogador escolhido: Receba 48 unidades de estoque de Arroz.", "type": "bonus", "effect": "exp_020", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 48, "pid": "arroz"}]}},
+    {"name": "Cesta de Tomate", "icon": "🌾", "text": "Jogador escolhido: Receba 40 unidades de estoque de Tomate.", "type": "bonus", "effect": "exp_021", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 40, "pid": "tomate"}]}},
+    {"name": "Avaria no estoque de Tomate", "icon": "⚠️", "text": "Rival perde até 40 unidades de estoque de Tomate. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_022", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 40, "pid": "tomate"}]}},
+    {"name": "Cuidado local: Tomate", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Tomate.", "type": "defesa", "effect": "exp_023", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "tomate"}]}},
+    {"name": "Reserva de Tomate", "icon": "🌾", "text": "Jogador escolhido: Receba 80 unidades de estoque de Tomate.", "type": "bonus", "effect": "exp_024", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 80, "pid": "tomate"}]}},
+    {"name": "Cesta de Laranja", "icon": "🌾", "text": "Jogador escolhido: Receba 55 unidades de estoque de Laranja.", "type": "bonus", "effect": "exp_025", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 55, "pid": "laranja"}]}},
+    {"name": "Avaria no estoque de Laranja", "icon": "⚠️", "text": "Rival perde até 55 unidades de estoque de Laranja. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_026", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 55, "pid": "laranja"}]}},
+    {"name": "Cuidado local: Laranja", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Laranja.", "type": "defesa", "effect": "exp_027", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "laranja"}]}},
+    {"name": "Reserva de Laranja", "icon": "🌾", "text": "Jogador escolhido: Receba 110 unidades de estoque de Laranja.", "type": "bonus", "effect": "exp_028", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 110, "pid": "laranja"}]}},
+    {"name": "Cesta de Mandioca", "icon": "🌾", "text": "Jogador escolhido: Receba 4 unidades de estoque de Mandioca.", "type": "bonus", "effect": "exp_029", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 4, "pid": "mandioca"}]}},
+    {"name": "Avaria no estoque de Mandioca", "icon": "⚠️", "text": "Rival perde até 4 unidades de estoque de Mandioca. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_030", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 4, "pid": "mandioca"}]}},
+    {"name": "Cuidado local: Mandioca", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Mandioca.", "type": "defesa", "effect": "exp_031", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "mandioca"}]}},
+    {"name": "Reserva de Mandioca", "icon": "🌾", "text": "Jogador escolhido: Receba 8 unidades de estoque de Mandioca.", "type": "bonus", "effect": "exp_032", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 8, "pid": "mandioca"}]}},
+    {"name": "Cesta de Boi de corte", "icon": "🌾", "text": "Jogador escolhido: Receba 10 unidades de estoque de Boi de corte.", "type": "bonus", "effect": "exp_033", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 10, "pid": "boi"}]}},
+    {"name": "Avaria no estoque de Boi de corte", "icon": "⚠️", "text": "Rival perde até 10 unidades de estoque de Boi de corte. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_034", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 10, "pid": "boi"}]}},
+    {"name": "Cuidado local: Boi de corte", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Boi de corte.", "type": "defesa", "effect": "exp_035", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "boi"}]}},
+    {"name": "Reserva de Boi de corte", "icon": "🌾", "text": "Jogador escolhido: Receba 20 unidades de estoque de Boi de corte.", "type": "bonus", "effect": "exp_036", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 20, "pid": "boi"}]}},
+    {"name": "Cesta de Vaca leiteira", "icon": "🌾", "text": "Jogador escolhido: Receba 650 unidades de estoque de Vaca leiteira.", "type": "bonus", "effect": "exp_037", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 650, "pid": "vacaLeite"}]}},
+    {"name": "Avaria no estoque de Vaca leiteira", "icon": "⚠️", "text": "Rival perde até 650 unidades de estoque de Vaca leiteira. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_038", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 650, "pid": "vacaLeite"}]}},
+    {"name": "Cuidado local: Vaca leiteira", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Vaca leiteira.", "type": "defesa", "effect": "exp_039", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "vacaLeite"}]}},
+    {"name": "Reserva de Vaca leiteira", "icon": "🌾", "text": "Jogador escolhido: Receba 1300 unidades de estoque de Vaca leiteira.", "type": "bonus", "effect": "exp_040", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 1300, "pid": "vacaLeite"}]}},
+    {"name": "Cesta de Frango", "icon": "🌾", "text": "Jogador escolhido: Receba 450 unidades de estoque de Frango.", "type": "bonus", "effect": "exp_041", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 450, "pid": "frango"}]}},
+    {"name": "Avaria no estoque de Frango", "icon": "⚠️", "text": "Rival perde até 450 unidades de estoque de Frango. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_042", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 450, "pid": "frango"}]}},
+    {"name": "Cuidado local: Frango", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Frango.", "type": "defesa", "effect": "exp_043", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "frango"}]}},
+    {"name": "Reserva de Frango", "icon": "🌾", "text": "Jogador escolhido: Receba 900 unidades de estoque de Frango.", "type": "bonus", "effect": "exp_044", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 900, "pid": "frango"}]}},
+    {"name": "Cesta de Suínos", "icon": "🌾", "text": "Jogador escolhido: Receba 425 unidades de estoque de Suínos.", "type": "bonus", "effect": "exp_045", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 425, "pid": "porco"}]}},
+    {"name": "Avaria no estoque de Suínos", "icon": "⚠️", "text": "Rival perde até 425 unidades de estoque de Suínos. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_046", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 425, "pid": "porco"}]}},
+    {"name": "Cuidado local: Suínos", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Suínos.", "type": "defesa", "effect": "exp_047", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "porco"}]}},
+    {"name": "Reserva de Suínos", "icon": "🌾", "text": "Jogador escolhido: Receba 850 unidades de estoque de Suínos.", "type": "bonus", "effect": "exp_048", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 850, "pid": "porco"}]}},
+    {"name": "Cesta de Tilápia", "icon": "🌾", "text": "Jogador escolhido: Receba 325 unidades de estoque de Tilápia.", "type": "bonus", "effect": "exp_049", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 325, "pid": "tilapia"}]}},
+    {"name": "Avaria no estoque de Tilápia", "icon": "⚠️", "text": "Rival perde até 325 unidades de estoque de Tilápia. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_050", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 325, "pid": "tilapia"}]}},
+    {"name": "Cuidado local: Tilápia", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Tilápia.", "type": "defesa", "effect": "exp_051", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "tilapia"}]}},
+    {"name": "Reserva de Tilápia", "icon": "🌾", "text": "Jogador escolhido: Receba 650 unidades de estoque de Tilápia.", "type": "bonus", "effect": "exp_052", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 650, "pid": "tilapia"}]}},
+    {"name": "Cesta de Ovelhas", "icon": "🌾", "text": "Jogador escolhido: Receba 95 unidades de estoque de Ovelhas.", "type": "bonus", "effect": "exp_053", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 95, "pid": "ovelha"}]}},
+    {"name": "Avaria no estoque de Ovelhas", "icon": "⚠️", "text": "Rival perde até 95 unidades de estoque de Ovelhas. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_054", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 95, "pid": "ovelha"}]}},
+    {"name": "Cuidado local: Ovelhas", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Ovelhas.", "type": "defesa", "effect": "exp_055", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "ovelha"}]}},
+    {"name": "Reserva de Ovelhas", "icon": "🌾", "text": "Jogador escolhido: Receba 190 unidades de estoque de Ovelhas.", "type": "bonus", "effect": "exp_056", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 190, "pid": "ovelha"}]}},
+    {"name": "Cesta de Cabras", "icon": "🌾", "text": "Jogador escolhido: Receba 250 unidades de estoque de Cabras.", "type": "bonus", "effect": "exp_057", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 250, "pid": "cabra"}]}},
+    {"name": "Avaria no estoque de Cabras", "icon": "⚠️", "text": "Rival perde até 250 unidades de estoque de Cabras. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_058", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 250, "pid": "cabra"}]}},
+    {"name": "Cuidado local: Cabras", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Cabras.", "type": "defesa", "effect": "exp_059", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "cabra"}]}},
+    {"name": "Reserva de Cabras", "icon": "🌾", "text": "Jogador escolhido: Receba 500 unidades de estoque de Cabras.", "type": "bonus", "effect": "exp_060", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 500, "pid": "cabra"}]}},
+    {"name": "Cesta de Abelhas", "icon": "🌾", "text": "Jogador escolhido: Receba 105 unidades de estoque de Abelhas.", "type": "bonus", "effect": "exp_061", "rarity": "comum", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "stock", "n": 105, "pid": "abelha"}]}},
+    {"name": "Avaria no estoque de Abelhas", "icon": "⚠️", "text": "Rival perde até 105 unidades de estoque de Abelhas. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_062", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "loss", "n": 105, "pid": "abelha"}]}},
+    {"name": "Cuidado local: Abelhas", "icon": "🌾", "text": "Jogador escolhido: Remova 1 nível de praga de Abelhas.", "type": "defesa", "effect": "exp_063", "rarity": "comum", "art": "pestControl", "rule": {"target": false, "ops": [{"op": "heal", "n": 1, "pid": "abelha"}]}},
+    {"name": "Reserva de Abelhas", "icon": "🌾", "text": "Jogador escolhido: Receba 210 unidades de estoque de Abelhas.", "type": "bonus", "effect": "exp_064", "rarity": "incomum", "art": "byproductRush", "rule": {"target": false, "ops": [{"op": "stock", "n": 210, "pid": "abelha"}]}},
+    {"name": "Alerta de praga: Soja", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Soja, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_065", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "soja"}]}},
+    {"name": "Alerta de praga: Milho", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Milho, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_066", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "milho"}]}},
+    {"name": "Alerta de praga: Café", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Café, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_067", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "cafe"}]}},
+    {"name": "Alerta de praga: Cana", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Cana, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_068", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "cana"}]}},
+    {"name": "Alerta de praga: Arroz", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Arroz, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_069", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "arroz"}]}},
+    {"name": "Alerta de praga: Tomate", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Tomate, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_070", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "tomate"}]}},
+    {"name": "Alerta de praga: Laranja", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Laranja, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_071", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "laranja"}]}},
+    {"name": "Alerta de praga: Mandioca", "icon": "⚠️", "text": "Rival recebe 1 nível(is) de praga em Mandioca, se não protegido. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_072", "rarity": "incomum", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 1, "pid": "mandioca"}]}},
+    {"name": "Taxa de vistoria", "icon": "⚠️", "text": "Rival paga até R$ 1.500 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_073", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 1500}]}},
+    {"name": "Frete devolvido", "icon": "⚠️", "text": "Rival paga até R$ 1.800 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_074", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 1800}]}},
+    {"name": "Pequeno reparo externo", "icon": "⚠️", "text": "Rival paga até R$ 2.100 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_075", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 2100}]}},
+    {"name": "Multa de balança", "icon": "⚠️", "text": "Rival paga até R$ 2.400 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_076", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 2400}]}},
+    {"name": "Cobrança de armazenagem", "icon": "⚠️", "text": "Rival paga até R$ 2.700 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_077", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 2700}]}},
+    {"name": "Taxa de transporte", "icon": "⚠️", "text": "Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_078", "rarity": "comum", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 3000}]}},
+    {"name": "Auxílio de transporte", "icon": "🌾", "text": "Receba R$ 6.000; Receba 15 de ração.", "type": "bonus", "effect": "exp_079", "rarity": "incomum", "art": "cashSmall", "rule": {"target": false, "ops": [{"op": "cash", "n": 6000}, {"op": "feed", "n": 15}]}},
+    {"name": "Reserva de emergência", "icon": "🌾", "text": "Receba R$ 7.000; Receba 15 de água.", "type": "bonus", "effect": "exp_080", "rarity": "incomum", "art": "cashSmall", "rule": {"target": false, "ops": [{"op": "cash", "n": 7000}, {"op": "water", "n": 15}]}},
+    {"name": "Cooperativa solidária", "icon": "🌾", "text": "Receba R$ 8.000; Receba 15 de energia.", "type": "bonus", "effect": "exp_081", "rarity": "incomum", "art": "cashSmall", "rule": {"target": false, "ops": [{"op": "cash", "n": 8000}, {"op": "energy", "n": 15}]}},
+    {"name": "Vistoria de frete", "icon": "⚠️", "text": "Rival paga até R$ 4.500 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_082", "rarity": "incomum", "art": "sabotage", "rule": {"target": true, "ops": [{"op": "levy", "n": 4500}]}},
+    {"name": "Taxa de licença", "icon": "⚠️", "text": "Rival paga até R$ 5.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_083", "rarity": "incomum", "art": "sabotage", "rule": {"target": true, "ops": [{"op": "levy", "n": 5000}]}},
+    {"name": "Ajuste de contrato", "icon": "⚠️", "text": "Rival paga até R$ 5.500 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_084", "rarity": "incomum", "art": "sabotage", "rule": {"target": true, "ops": [{"op": "levy", "n": 5500}]}},
+    {"name": "Fundo de colheita", "icon": "🌾", "text": "Receba R$ 16.000.", "type": "bonus", "effect": "exp_085", "rarity": "raro", "art": "cash", "rule": {"target": false, "ops": [{"op": "cash", "n": 16000}]}},
+    {"name": "Central de ração", "icon": "🌾", "text": "Receba 55 de ração; Receba R$ 3.000.", "type": "bonus", "effect": "exp_086", "rarity": "raro", "art": "feedBig", "rule": {"target": false, "ops": [{"op": "feed", "n": 55}, {"op": "cash", "n": 3000}]}},
+    {"name": "Poço cooperativo", "icon": "🌾", "text": "Receba 90 de água; Receba R$ 3.000.", "type": "bonus", "effect": "exp_087", "rarity": "raro", "art": "waterBig", "rule": {"target": false, "ops": [{"op": "water", "n": 90}, {"op": "cash", "n": 3000}]}},
+    {"name": "Rede de energia", "icon": "🌾", "text": "Receba 90 de energia; Receba R$ 3.000.", "type": "bonus", "effect": "exp_088", "rarity": "raro", "art": "energyBig", "rule": {"target": false, "ops": [{"op": "energy", "n": 90}, {"op": "cash", "n": 3000}]}},
+    {"name": "Mutirão sanitário", "icon": "🌾", "text": "Remova 2 nível(is) de praga de todas as produções; Receba 10 de ração.", "type": "defesa", "effect": "exp_089", "rarity": "raro", "art": "vet", "rule": {"target": false, "ops": [{"op": "healAll", "n": 2}, {"op": "feed", "n": 10}]}},
+    {"name": "Oficina regional", "icon": "🌾", "text": "Restaure a vida útil dos equipamentos; Receba R$ 4.000.", "type": "defesa", "effect": "exp_090", "rarity": "raro", "art": "equipRepair", "rule": {"target": false, "ops": [{"op": "repair", "n": 0}, {"op": "cash", "n": 4000}]}},
+    {"name": "Reserva estratégica", "icon": "🌾", "text": "Produção geral +25% por 1 turno (bônus desta carta não acumula); Receba 20 de água.", "type": "bonus", "effect": "exp_091", "rarity": "raro", "art": "harvestNow", "rule": {"target": false, "ops": [{"op": "boost", "n": 25}, {"op": "water", "n": 20}]}},
+    {"name": "Seguro de safra", "icon": "🌾", "text": "Ganhe um seguro agrícola; Remova 1 nível(is) de praga de todas as produções.", "type": "defesa", "effect": "exp_092", "rarity": "raro", "art": "shieldAll", "rule": {"target": false, "ops": [{"op": "shield", "n": 0}, {"op": "healAll", "n": 1}]}},
+    {"name": "Crise sanitária: Boi de corte", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Boi de corte, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_093", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "boi"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Crise sanitária: Vaca leiteira", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Vaca leiteira, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_094", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "vacaLeite"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Crise sanitária: Frango", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Frango, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_095", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "frango"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Crise sanitária: Suínos", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Suínos, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_096", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "porco"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Crise sanitária: Tilápia", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Tilápia, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_097", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "tilapia"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Crise sanitária: Ovelhas", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Ovelhas, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_098", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "ovelha"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Crise sanitária: Cabras", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Cabras, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_099", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "cabra"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Crise sanitária: Abelhas", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Abelhas, se não protegido; Rival paga até R$ 3.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_100", "rarity": "raro", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "abelha"}, {"op": "levy", "n": 3000}]}},
+    {"name": "Notificação de contrato", "icon": "⚠️", "text": "Rival paga até R$ 10.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_101", "rarity": "raro", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 10000}]}},
+    {"name": "Fundo de expansão", "icon": "🌾", "text": "Receba R$ 24.000.", "type": "bonus", "effect": "exp_102", "rarity": "epico", "art": "cash", "rule": {"target": false, "ops": [{"op": "cash", "n": 24000}]}},
+    {"name": "Silo cooperativo", "icon": "🌾", "text": "Receba 75 de ração; Receba 40 de água.", "type": "bonus", "effect": "exp_103", "rarity": "epico", "art": "feedBig", "rule": {"target": false, "ops": [{"op": "feed", "n": 75}, {"op": "water", "n": 40}]}},
+    {"name": "Barragem regional", "icon": "🌾", "text": "Receba 120 de água; Receba 40 de energia.", "type": "bonus", "effect": "exp_104", "rarity": "epico", "art": "waterBig", "rule": {"target": false, "ops": [{"op": "water", "n": 120}, {"op": "energy", "n": 40}]}},
+    {"name": "Usina da cooperativa", "icon": "🌾", "text": "Receba 120 de energia; Receba 30 de ração.", "type": "bonus", "effect": "exp_105", "rarity": "epico", "art": "energyBig", "rule": {"target": false, "ops": [{"op": "energy", "n": 120}, {"op": "feed", "n": 30}]}},
+    {"name": "Rede sanitária estadual", "icon": "🌾", "text": "Remova 3 nível(is) de praga de todas as produções; Ganhe um seguro agrícola.", "type": "defesa", "effect": "exp_106", "rarity": "epico", "art": "vet", "rule": {"target": false, "ops": [{"op": "healAll", "n": 3}, {"op": "shield", "n": 0}]}},
+    {"name": "Oficina de elite", "icon": "🌾", "text": "Restaure a vida útil dos equipamentos; Receba R$ 10.000.", "type": "defesa", "effect": "exp_107", "rarity": "epico", "art": "equipRepair", "rule": {"target": false, "ops": [{"op": "repair", "n": 0}, {"op": "cash", "n": 10000}]}},
+    {"name": "Colheita de precisão", "icon": "🌾", "text": "Produção geral +40% por 1 turno (bônus desta carta não acumula); Receba 25 de ração.", "type": "bonus", "effect": "exp_108", "rarity": "epico", "art": "boostBig", "rule": {"target": false, "ops": [{"op": "boost", "n": 40}, {"op": "feed", "n": 25}]}},
+    {"name": "Plano de irrigação", "icon": "🌾", "text": "Produção geral +35% por 1 turno (bônus desta carta não acumula); Receba 50 de água.", "type": "bonus", "effect": "exp_109", "rarity": "epico", "art": "boostPlants", "rule": {"target": false, "ops": [{"op": "boost", "n": 35}, {"op": "water", "n": 50}]}},
+    {"name": "Apólice empresarial", "icon": "🌾", "text": "Ganhe um seguro agrícola; Receba R$ 14.000.", "type": "defesa", "effect": "exp_110", "rarity": "epico", "art": "shieldAll", "rule": {"target": false, "ops": [{"op": "shield", "n": 0}, {"op": "cash", "n": 14000}]}},
+    {"name": "Plano de recuperação", "icon": "🌾", "text": "Remova 2 nível(is) de praga de todas as produções; Receba 70 de energia.", "type": "defesa", "effect": "exp_111", "rarity": "epico", "art": "pestWipe", "rule": {"target": false, "ops": [{"op": "healAll", "n": 2}, {"op": "energy", "n": 70}]}},
+    {"name": "Interdição de Soja", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Soja, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_112", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "soja"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Milho", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Milho, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_113", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "milho"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Café", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Café, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_114", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "cafe"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Cana", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Cana, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_115", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "cana"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Arroz", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Arroz, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_116", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "arroz"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Tomate", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Tomate, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_117", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "tomate"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Laranja", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Laranja, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_118", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "laranja"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Mandioca", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Mandioca, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_119", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "mandioca"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Boi de corte", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Boi de corte, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_120", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "boi"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Interdição de Vaca leiteira", "icon": "⚠️", "text": "Rival recebe 2 nível(is) de praga em Vaca leiteira, se não protegido; Rival paga até R$ 8.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_121", "rarity": "epico", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "infect", "n": 2, "pid": "vacaLeite"}, {"op": "levy", "n": 8000}]}},
+    {"name": "Legado da Terra", "icon": "🌾", "text": "Receba R$ 35.000; Ganhe um seguro agrícola.", "type": "defesa", "effect": "exp_122", "rarity": "lendario", "art": "cash", "rule": {"target": false, "ops": [{"op": "cash", "n": 35000}, {"op": "shield", "n": 0}]}},
+    {"name": "Safra do Século", "icon": "🌾", "text": "Produção geral +60% por 1 turno (bônus desta carta não acumula); Receba 60 de água; Receba 30 de ração.", "type": "bonus", "effect": "exp_123", "rarity": "lendario", "art": "boostBig", "rule": {"target": false, "ops": [{"op": "boost", "n": 60}, {"op": "water", "n": 60}, {"op": "feed", "n": 30}]}},
+    {"name": "Aliança Veterinária", "icon": "🌾", "text": "Remova 6 nível(is) de praga de todas as produções; Ganhe um seguro agrícola; Receba 35 de ração.", "type": "defesa", "effect": "exp_124", "rarity": "lendario", "art": "vet", "rule": {"target": false, "ops": [{"op": "healAll", "n": 6}, {"op": "shield", "n": 0}, {"op": "feed", "n": 35}]}},
+    {"name": "Renovação Agroindustrial", "icon": "🌾", "text": "Restaure a vida útil dos equipamentos; Receba 100 de energia; Receba R$ 16.000.", "type": "defesa", "effect": "exp_125", "rarity": "lendario", "art": "equipRepair", "rule": {"target": false, "ops": [{"op": "repair", "n": 0}, {"op": "energy", "n": 100}, {"op": "cash", "n": 16000}]}},
+    {"name": "Auditoria Nacional", "icon": "⚠️", "text": "Rival paga até R$ 24.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_126", "rarity": "lendario", "art": "taxAudit", "rule": {"target": true, "ops": [{"op": "levy", "n": 24000}]}},
+    {"name": "Crise da Safra de Milho", "icon": "⚠️", "text": "Rival recebe 3 nível(is) de praga em Milho, se não protegido; Rival paga até R$ 12.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_127", "rarity": "lendario", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 3, "pid": "milho"}, {"op": "levy", "n": 12000}]}},
+    {"name": "Crise da Pecuária Leiteira", "icon": "⚠️", "text": "Rival recebe 3 nível(is) de praga em Vaca leiteira, se não protegido; Rival paga até R$ 12.000 do caixa disponível. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_128", "rarity": "lendario", "art": "pestCurse", "rule": {"target": true, "ops": [{"op": "infect", "n": 3, "pid": "vacaLeite"}, {"op": "levy", "n": 12000}]}},
+    {"name": "Embargo Logístico", "icon": "⚠️", "text": "Rival paga até R$ 18.000 do caixa disponível; Rival perde até 42 unidades de estoque de Soja. Seguro do rival bloqueia.", "type": "sabotagem", "effect": "exp_129", "rarity": "lendario", "art": "freezeLeader", "rule": {"target": true, "ops": [{"op": "levy", "n": 18000}, {"op": "loss", "n": 42, "pid": "soja"}]}},
+  ];
+  const climates = {
+    chuvas: { name: 'Chuvas', icon: '🌧️', text: 'Ajuda grãos, frutas e abelhas. Aumenta fungos.' },
+    seca:   { name: 'Seca',   icon: '☀️', text: 'Aumenta conta de água. Reduz lavouras.' },
+    frio:   { name: 'Frio',   icon: '❄️', text: 'Prejudica café, peixe e abelhas. Favorece ovelhas.' },
+    calor:  { name: 'Calor',  icon: '🔥', text: 'Prejudica leite, frango e suínos. Ajuda cana.' },
+  };
+  // "graos" valoriza soja E milho (priceProducts), como anuncia o texto.
+  const eventDeck = [
+    { id: 'geada',    name: 'Geada no Sudeste',       icon: '❄️', tone: 'bad',  text: 'Café e laranja produzem menos.',   targetProduct: 'cafe',      yieldFactor: 0.45 },
+    { id: 'seca',     name: 'Seca regional',          icon: '☀️', tone: 'bad',  text: 'Lavouras perdem produção.',        targetKind: 'plant',        yieldFactor: 0.68 },
+    { id: 'ferrugem', name: 'Surto de ferrugem',      icon: '🦠', tone: 'bad',  text: 'Soja sem fungicida perde produção.', targetPest: 'ferrugem',     yieldFactor: 0.55 },
+    { id: 'aviaria',  name: 'Alerta gripe aviária',   icon: '🐔', tone: 'bad',  text: 'Frango precisa biossegurança.',    targetPest: 'virusAviario', yieldFactor: 0.65 },
+    { id: 'boiChina', name: 'Alta da arroba',         icon: '📈', tone: 'good', text: 'Boi de corte valoriza.',           priceProducts: ['boi'],     priceFactor: 1.35, yieldFactor: 1.05 },
+    { id: 'leite',    name: 'Entressafra do leite',   icon: '🥛', tone: 'good', text: 'Leite e queijo sobem.',            priceProducts: ['vacaLeite'], priceFactor: 1.32, yieldFactor: 1.05 },
+    { id: 'laranja',  name: 'Demanda por suco',       icon: '🍊', tone: 'good', text: 'Laranja e suco ganham preço.',     priceProducts: ['laranja'], priceFactor: 1.38, yieldFactor: 1.08 },
+    { id: 'graos',    name: 'Dólar forte para grãos', icon: '💵', tone: 'good', text: 'Soja e milho vendem melhor.',      priceProducts: ['soja', 'milho'], priceFactor: 1.25, targetKind: 'plant', yieldFactor: 1.04 },
+    { id: 'energia',  name: 'Bandeira vermelha',      icon: '⚡', tone: 'bad',  text: 'Energia pesa em aviários.',        yieldFactor: 0.95 },
+    { id: 'feira',    name: 'Feira gastronômica',     icon: '🍽️', tone: 'good', text: 'Processados recebem mais procura.', priceFactor: 1.18 },
+  ];
+  const iaNames = ['Zeca Milho 🤠', 'Dona Maria 👩‍🌾', 'Rodrigo Soja 🧑‍🔬', 'Cuca Velho 🧓', 'Giovanna Bio 🌿', 'Tio Rufino 🐮', 'Ana Melo 👩‍💼', 'Seu Raimundo 🌾'];
+  const iaIcons = ['🤠', '👩‍🌾', '🧑‍🔬', '🧓', '🌿', '🐮', '👩‍💼', '🌾'];
+  const MEAL_PRODUCTS = ['mandioca', 'arroz', 'milho', 'tomate', 'frango', 'tilapia'];
+
+  return {
+    BALANCE, THEME, productIds, byproductIds, products, productTiming, byproducts, productByproducts,
+    pests, equipment, employees, missions, cardDeck, climates, eventDeck, iaNames, iaIcons, MEAL_PRODUCTS,
+    specialProducts, specialCategories, stocks, jesterEvents, defaultAvatars, championNicknames,
+  };
+});
+
+</script>
+<script>
+/* ══════════════════════════════════════════════════════════════
+   MESTRES DA TERRA — engine.js (v3)
+   Motor puro do jogo. Zero DOM, zero rede. UMD:
+   - Navegador: window.MdT (consome window.GAME_DATA)
+   - Node/CommonJS: module.exports = MdT (require ./game-data.js)
+
+   Todo o conteúdo editável (produtos, cartas, equipamentos,
+   balanceamento...) vem de game-data.js (RNF-006) — o Painel GM
+   edita os dados; o motor implementa as regras.
+   ══════════════════════════════════════════════════════════════ */
+(function (root, factory) {
+  const DATA = (typeof module === 'object' && module.exports) ? require('./game-data.js') : root.GAME_DATA;
+  if (!DATA) throw new Error('GAME_DATA não encontrado: carregue game-data.js antes de engine.js.');
+  const MdT = factory(DATA);
+  if (typeof module === 'object' && module.exports) module.exports = MdT;
+  else root.MdT = MdT;
+})(typeof self !== 'undefined' ? self : globalThis, function (DATA) {
+  'use strict';
+  if (!DATA || !DATA.BALANCE) throw new Error('GAME_DATA inválido.');
+
+  // ── Constantes de regra (RN-*) vindas dos dados editáveis ───
+  const B = DATA.BALANCE;
+  const ROUNDS_PER_SEASON = B.ROUNDS_PER_SEASON;
+  const START_CASH = B.START_CASH;
+  const CARD_PRICE = B.CARD_PRICE;
+  const DICE_BONUS = B.DICE_BONUS;
+  const PROTECT_TURNS = B.PROTECT_TURNS ?? 4; // RN-015
+  const HAND_LIMIT = B.HAND_LIMIT;
+  const HAND_TOTAL_LIMIT = B.HAND_TOTAL_LIMIT || 14;
+  const EMERGENCY_FEED_COST = B.EMERGENCY_FEED_COST;
+  const MEAL_COST = B.MEAL_COST;
+  const SABOTAGE_COST = B.SABOTAGE_COST;
+  const SELL_MULT_MARKET = B.SELL_MULT_MARKET;
+  const SELL_MULT_MARKET_BIG = B.SELL_MULT_MARKET_BIG;
+  const SELL_MULT_VENDOR = B.SELL_MULT_VENDOR;
+  const SELL_MULT_GOURMET = B.SELL_MULT_GOURMET;
+  const NEGLECT_LIMIT = B.NEGLECT_LIMIT ?? 3;   // RN-023 b (v3.4.0): 3 rodadas sem tratar
+  const DISASTER_CHANCE = B.DISASTER_CHANCE;
+  const PEST_NATURAL_CHANCE = B.PEST_NATURAL_CHANCE;
+  // v3.4.0 — RF-061…RF-067 / RN-020…RN-027
+  const JESTER_CHANCE = B.JESTER_CHANCE ?? 0.10;
+  const JESTER_GROWTH = B.JESTER_GROWTH ?? 0.05;
+  const SEASON_STARS = B.SEASON_STARS ?? 3;
+  const STAR_SELL = B.STAR_SELL ?? 1.10;
+  const STAR_YIELD = B.STAR_YIELD ?? 1.04;
+  const SEASON_MIN_ROUNDS = B.SEASON_MIN_ROUNDS ?? 3;
+  const SEASON_MAX_ROUNDS = B.SEASON_MAX_ROUNDS ?? 4;
+  const PTS_HARVEST = B.PTS_HARVEST ?? 1, PTS_CURE = B.PTS_CURE ?? 1;
+  const PTS_CARD_BD = B.PTS_CARD_BD ?? 1, PTS_CARD_MS = B.PTS_CARD_MS ?? 2, PTS_SPECIAL = B.PTS_SPECIAL ?? 3;
+  const LOAN_MIN = B.LOAN_MIN ?? 5000, LOAN_MAX = B.LOAN_MAX ?? 150000, LOAN_INTEREST = B.LOAN_INTEREST ?? 0.10;
+
+  // ── Tabelas de conteúdo (editáveis pelo Painel GM) ──────────
+  const productIds = DATA.productIds;
+  const byproductIds = DATA.byproductIds;
+  const products = DATA.products;
+  const productTiming = DATA.productTiming;
+  const byproducts = DATA.byproducts;
+  const productByproducts = DATA.productByproducts;
+  const pests = DATA.pests;
+  const equipment = DATA.equipment;
+  const employees = DATA.employees;
+  const missions = DATA.missions;
+  const cardDeck = DATA.cardDeck;
+  const climates = DATA.climates;
+  const eventDeck = DATA.eventDeck;
+  const iaNames = DATA.iaNames;
+  const iaIcons = DATA.iaIcons;
+  const MEAL_PRODUCTS = DATA.MEAL_PRODUCTS;
+  const specialProducts = DATA.specialProducts || [];       // RF-056 (RN-029)
+  const specialCategories = DATA.specialCategories || {};
+  const stocks = DATA.stocks || [];                          // RF-053 e (RN-027)
+  const jesterEvents = DATA.jesterEvents || { good: [], bad: [] }; // RF-061 (RN-020)
+  const championNicknames = DATA.championNicknames || {};    // RF-069
+  const defaultAvatars = DATA.defaultAvatars || [];          // RF-047
+
+  /** Registro de efeitos de carta implementados pelo motor (validação do Painel GM). */
+  const CARD_EFFECTS = [
+    'cash', 'feed', 'pestControl', 'boost', 'cancelDisaster', 'waterCredit', 'energyCredit', 'vet', 'market', 'sabotage',
+    'cashSmall', 'grantSustain', 'interest', 'consultoria', 'feedBig', 'waterBig', 'energyBig', 'jackpot', 'secondChance',
+    'byproductRush', 'harvestNow', 'feedPardon', 'boostBig', 'boostPlants', 'boostAnimals', 'workingParty', 'maturePlus',
+    'reproSeason', 'pestWipe', 'shieldAll', 'pestStockStrat', 'climateShield', 'vetPlan', 'tariffPlan', 'salaryFree',
+    'mealFree', 'equipRepair', 'insuranceRefund', 'sellBonus25', 'procBoost', 'priceSpike', 'cardFree', 'swapCards',
+    'reshuffleEvent', 'weatherRain', 'discountShop', 'processFree', 'pestCurse', 'taxAudit', 'freezeLeader', 'fineAll',
+  ];
+  const cardRegistry = new Map(cardDeck.map(c=>[c.effect,c]));
+  for(const c of cardDeck) if(c.rule && !CARD_EFFECTS.includes(c.effect)) CARD_EFFECTS.push(c.effect);
+  const CARD_RARITIES = ['comum','incomum','raro','epico','lendario'];
+  const CARD_PACKS = Object.freeze([
+    {id:'avulso',name:'Pacote Individual',qty:1,mult:1,weights:[72,19,6,2.5,.5],guarantee:false},
+    {id:'fazenda',name:'Pacote Fazenda',qty:2,mult:2,weights:[65,22,9,3,1],guarantee:false},
+    {id:'expansao',name:'Pacote Expansão',qty:3,mult:4,weights:[53,27,13,5,2],guarantee:false},
+    {id:'elite',name:'Pacote Elite',qty:4,mult:7,weights:[40,28,17,10,5],guarantee:true},
+    {id:'lendario',name:'Pacote Lendário',qty:6,mult:12,weights:[30,26,20,15,9],guarantee:true},
+  ].map(p=>Object.freeze({...p,weights:Object.freeze(p.weights)})));
+  const cardPack=id=>CARD_PACKS.find(p=>p.id===id);
+  const cardProducts=card=>[...new Set((cardRegistry.get(card?.effect)?.rule?.ops||[]).filter(o=>o.pid).map(o=>o.pid))];
+  const cardNeedsTarget=card=>['sabotage','pestCurse','taxAudit','freezeLeader'].includes(card?.effect)||cardRegistry.get(card?.effect)?.rule?.target===true||cardProducts(card).length>0;
+  // P67: old saves and server snapshots retain original card copy, but not redundant eligibility text in rendering.
+  const cardDisplayText=value=>{
+    const text=String(value??'');
+    return text.startsWith('Jogador escolhido que possui a produção: ')?text.replace(/^Jogador escolhido que possui a produção: /,'Jogador escolhido: ').replace('1 nível(is)','1 nível').replace(' (se possuir).','.'):
+      text.startsWith('Selected player who owns the production: ')?text.replace(/^Selected player who owns the production: /,'Selected player: ').replace('1 pest level(s)','1 pest level').replace(' (if present).','.'):text;
+  };
+  // F08.10: descriptor e prefab compartilhados com o editor GM. Sem DOM/rede.
+  const CARD_GLOBAL_EFFECTS=Object.freeze(['fineAll','priceSpike','reshuffleEvent','weatherRain']);
+  function cardPresentation(card){
+    const type=({bonus:'Bônus',defesa:'Defesa',mercado:'Mercado',sabotagem:'Sabotagem'})[card.type]||'Bônus';
+    const rarity=({comum:'Comum',incomum:'Incomum',raro:'Rara',epico:'Épica',lendario:'Lendária'})[card.rarity]||'Comum';
+    const ids=cardProducts(card);
+    const target=cardNeedsTarget(card)?'Jogador-alvo':CARD_GLOBAL_EFFECTS.includes(card.effect)?'Geral':'Sua fazenda';
+    return {type,rarity,target,requirements:ids.map(id=>products[id].name),code:card.effect||'',subtitle:card.subtitle||''};
+  }
+  // O mesmo HTML é usado na mão, revelação, destaque e estúdio de cartas.
+  function cardPrefabHTML(card,opts={}){
+    const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+    const img=v=>typeof v==='string'&&/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(v)?v:null;
+    const color=v=>typeof v==='string'&&/^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(v)?v:null;
+    const num=(v,d,min,max)=>typeof v==='number'&&Number.isFinite(v)?Math.max(min,Math.min(max,v)):d;
+    const lk=card.look||{},m=cardPresentation(card),art=img(lk.artImage)||img(opts.art),bg=img(opts.bg);
+    const rarity=CARD_RARITIES.includes(card.rarity)?card.rarity:'comum';
+    const type=['bonus','defesa','mercado','sabotagem'].includes(card.type)?card.type:'bonus';
+    const css=(k,v)=>color(v)?`${k}:${v};`:'';
+    const artExtra=(lk.artZoom||lk.artX||lk.artY)?`background-size:${Math.round(100*num(lk.artZoom,1,.5,4))}% auto;background-position:${50+num(lk.artX,0,-100,100)}% ${50+num(lk.artY,0,-100,100)}%;`:'';
+    const stickers=(Array.isArray(lk.icons)?lk.icons:[]).slice(0,8).map((ic,i)=>`<span class="gc-sticker" data-idx="${i}" style="left:${num(ic.x,50,0,100)}%;top:${num(ic.y,50,0,100)}%;font-size:${num(ic.s,28,6,80)}px">${e(ic.e)}</span>`).join('');
+    const titleScale=lk.titleScale?`font-size:${(1.45*num(lk.titleScale,1,.6,1.8)).toFixed(2)}em;`:'';
+    const textScale=lk.textScale?`font-size:${(1.5*num(lk.textScale,1,.6,1.8)).toFixed(2)}em;`:'';
+    // A produção exigida permanece metadado do motor, não texto no rodapé da carta.
+    return `<div class="game-card mdt-painted-card mdt-card-prefab type-${type} rarity-${rarity}${opts.glow?' glow-new':''}"${lk.radius!=null?` style="border-radius:${num(lk.radius,12,0,32)}px"`:''}>
+      <div class="gc-bg"${bg?` style="background-image:url('${bg}')"`:''}></div><div class="gc-tint"></div>
+      <div class="gc-frame" style="${css('border-color',lk.frame)}"></div>
+      <div class="mdt-prefab-category">${e(m.type)}</div><div class="mdt-card-rarity"><i aria-hidden="true"></i>${e(m.rarity)}</div>
+      <div class="gc-art" style="${art?`background-image:url('${art}');`:''}${artExtra}"></div>
+      <div class="gc-title" style="${css('background',lk.headBg)}"><span style="${titleScale}${css('color',lk.titleColor)}">${e(card.name)}</span></div>
+      <div class="gc-body" style="${css('background',lk.bodyBg)}">${m.subtitle?`<div class="mdt-prefab-subtitle">${e(m.subtitle)}</div>`:''}<div class="gc-text" style="${textScale}${css('color',lk.textColor)}">${e(cardDisplayText(card.text))}</div></div>
+      <div class="mdt-prefab-target" title="${e(m.target)}">${e(m.target)}</div><div class="mdt-prefab-code" title="${e(m.code)}">${e(m.code)} · MDT</div>${stickers}</div>`;
+  }
+  const cardIsAttack=card=>(cardRegistry.get(card?.effect)?.type||card?.type)==='sabotagem'&&cardNeedsTarget(card);
+  function attackState(p){return p.cardDefense ||= {season:0,counts:{},pending:[],immuneThrough:0};}
+  function refreshAttackImmunity(game,p,closing=false){

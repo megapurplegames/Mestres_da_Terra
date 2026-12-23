@@ -1,0 +1,500 @@
+  const status='Carta '+(s.index+1)+' de '+s.ids.length+' · '+(i<0?'Não está na mão atual':locked?'Reserva bloqueada':'Na mão · '+rarityLabel(card.rarity));
+  const mount=pack58Heading(s.pack.name,status);
+  const face=document.createElement('div');face.className='mdt-pack-face';face.dataset.packIndex=String(s.index+1);
+  if(i<0){face.textContent='A carta foi recebida na compra, mas não está disponível nesta mão.';}
+  else if(locked){face.innerHTML='<div class="mdt-locked-reveal">'+cardBackHTML(seatCardBack(p.id))+'<p>Use as cartas mais antigas para liberar a reserva.</p></div>';}
+  else{face.innerHTML=cardHTML(card);face.dataset.cardUid=id;sfx('card');}
+  mount.append(face);
+  pack58SetButtons(s.index+1<s.ids.length?[
+    ['Próxima carta','btn-green',pack58Advance],['Guardar todas','btn-ghost',()=>pack58Dismiss()]
+  ]:[['Concluir abertura','btn-green',()=>pack58Dismiss()]]);
+}
+document.addEventListener('keydown',e=>{
+  if(!pack58Opening)return;
+  if(e.key==='Escape'){e.preventDefault();pack58Dismiss();return;}
+  if(e.key!=='Tab')return;
+  const btns=[...$('reveal-btns').querySelectorAll('button')];if(!btns.length)return;
+  const first=btns[0],last=btns.at(-1);
+  if(!btns.includes(document.activeElement)||(e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){
+    e.preventDefault();(e.shiftKey?last:first).focus();
+  }
+},true);
+
+async function onBuyCard(packId='avulso',expectedTotal=null) {
+  if(pack58Busy||pack58Opening)return;
+  const buyer=holderPlayer(),pack=MdT.cardPack(packId),ctx=pack58Context();
+  if(!buyer||buyer.role!=='human'||!pack||!pack58Same(ctx))return;
+  const expected=expectedTotal??MdT.cardQuote(game,buyer,packId)?.total;
+  pack58Busy=ctx;
+  try{
+    const res=Net.enabled?await Net.act('buyCard',[expected,packId]):MdT.buyCard(game,buyer.id,expected,packId);
+    if(pack58Busy!==ctx||!pack58Same(ctx))return;
+    if(!res?.ok){failToast(res||{},'Compra bloqueada');return;}
+    sfx('levelup');if(currentModal==='cartas-loja')onCloseModal();
+    // Somente os UIDs confirmados pelo resultado autoritativo. Não inferir pelo catálogo, saldo ou diferença de mãos.
+    const cards=Array.isArray(res.cards)?res.cards:pack.qty===1&&res.card?[res.card]:[];
+    const ids=cards.map(c=>c?.uid);
+    if(ids.length!==pack.qty||ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length){
+      render();showToast('Compra concluída','Consulte sua mão: o resultado não identificou todas as cartas adquiridas.','success');return;
+    }
+    lastReceivedUid=ids[0];render();
+    pack58Start(pack,ids,ctx);
+  }catch(e){
+    if(pack58Busy===ctx&&pack58Same(ctx))showToast('Compra não confirmada','Confira sua mão antes de tentar novamente.','warning');
+  }finally{if(pack58Busy===ctx)pack58Busy=false;}
+}
+/* RN-048/RF-098: efeitos que miram outro jogador ganham seletor de vítima na ativação */
+const CARD_TARGET_EFFECTS = ['sabotage', 'pestCurse', 'taxAudit', 'freezeLeader'];
+const cardNeedsTarget = (card) => MdT.cardNeedsTarget(card);
+/** RF-098: painel da carta vira seletor de vítima (cancelar conserva a carta na mão). */
+function renderTargetPicker(idx, card) {
+  const me = holderPlayer(), view=hand58View, mount=$('reveal-btns');
+  if (!me||!view||!mount||!game||game.gameOver) return;
+  if (game.rulesOpen || (me.id===game.activePlayer&&!MdT.canAct(game))) { onCloseReveal(); return; }
+  const eligible=game.players.filter(pl=>MdT.cardTargetStatus(game,me,card,pl).ok);
+  const key=JSON.stringify(eligible.map(pl=>[pl.id,pl.name,pl.role]));
+  if(view.targetPicking&&view.targetKey===key)return;
+  const first=!view.targetPicking, focused=document.activeElement;
+  const focusSeat=focused?.dataset?.cardTarget67;
+  const focusBack=focused?.id==='card-target67-back';
+  view.targetPicking=true;view.targetKey=key;
+  mount.classList.add('card-target67-picker');$('card-reveal-overlay').classList.add('card-target67-open');
+  const opts=eligible.map(pl=>`<button class="btn btn-sm btn-ghost" type="button" data-card-target67="${pl.id}" style="display:flex;align-items:center;gap:7px;justify-content:flex-start;text-align:left" onclick="onPlayCard(${idx}, ${pl.id})">${giIcon('target')} <span style="flex:1"><span data-i18n-user>${esc(pl.name)}</span>${pl.role==='bot'?' <small>(IA)</small>':''}</span></button>`).join('');
+  mount.innerHTML=`
+    <div style="font-size:calc(12px * var(--mdt-text-scale));color:var(--gold-light);font-weight:800;margin-bottom:5px">${giIcon('target')} Escolha o jogador-alvo</div>
+    <div role="group" aria-label="Escolha o jogador-alvo" style="display:flex;flex-direction:column;gap:4px;max-height:190px;overflow-y:auto">${opts||'<p role="status" style="padding:8px;font-size:calc(12px * var(--mdt-text-scale))">Nenhum alvo disponível nesta situação.</p>'}</div>
+    <button id="card-target67-back" type="button" class="btn btn-sm btn-ghost" style="margin-top:5px" onclick="cardTarget67Back(${idx})">← Voltar (guardar carta)</button>`;
+  if(first||focusBack||focusSeat!=null){
+    const next=(focusSeat!=null?[...mount.querySelectorAll('[data-card-target67]')].find(x=>x.dataset.cardTarget67===focusSeat):null)||(focusBack?$('card-target67-back'):mount.querySelector('button'));
+    next?.focus({preventScroll:true});
+  }
+}
+function cardTarget67Reset(){$('reveal-btns')?.classList.remove('card-target67-picker');$('card-reveal-overlay')?.classList.remove('card-target67-open');}
+function cardTarget67Back(idx){onOpenHandCard(idx);$('reveal-btns')?.querySelector('button')?.focus({preventScroll:true});}
+
+function hand58Current(view){
+  if(!view||!pack58Same(view.ctx))return false;
+  const card=holderPlayer()?.hand?.[view.idx];
+  return !!card&&(view.uid!=null?card.uid===view.uid:card===view.card);
+}
+async function onPlayCard(idx, presetTarget = null) {
+  const view=hand58View;
+  if(hand58Pending||!view||idx!==view.idx||!hand58Current(view)){if(view&&!hand58Current(view))onCloseReveal();return;}
+  if (!game || game.gameOver) return;
+  const me = holderPlayer(); // RF-078/RN-030: carta é sua — ative na sua vez ou na dos outros
+  if (!me || me.role !== 'human') return;
+  const card = (me.hand || [])[idx];
+  if(!card||idx>=MdT.HAND_LIMIT)return;
+  let target = presetTarget;
+  if (target != null) { target = Number(target); if (!Number.isInteger(target) || !game.players[target]) target = null; } // RN-048: saneamento
+  if(cardNeedsTarget(card)){
+    if(target==null||!MdT.cardTargetStatus(game,me,card,game.players[target]).ok){renderTargetPicker(idx,card);return;}
+  } // P67: confirmar o alvo novamente se outro turno/snapshot alterou a elegibilidade.
+  const cashBefore = me.cash;
+  const onlineCard = Net.enabled;
+  let res;
+  if(onlineCard){
+    hand58Pending=view;
+    try{res=await Net.act('playCard',target==null?[idx]:[idx,target]);}
+    catch{if(pack58Same(view.ctx))showToast('Carta sem confirmação','Confira sua mão antes de tentar novamente.','warning');return;}
+    finally{if(hand58Pending===view)hand58Pending=null;}
+    if(!pack58Same(view.ctx)||!res||hand58View&&hand58View!==view||pack58Opening)return;
+  }else res=MdT.playCard(game,idx,me.id,target);
+  if (!res.ok) {
+    if(cardNeedsTarget(card)&&/^O jogador não possui:/.test(res.reason||''))failToast({reason:'Alvo indisponível.'});
+    else failToast(res);
+    if(cardNeedsTarget(card)&&hand58Current(view)){view.targetKey=null;renderTargetPicker(idx,holderPlayer().hand[idx]);}
+    return;
+  }
+  if (card && ['cash', 'cashSmall', 'grantSustain', 'interest', 'consultoria', 'insuranceRefund', 'secondChance', 'jackpot', 'fineAll'].includes(card.effect)) {
+    const r = $('dice-face').getBoundingClientRect();
+    // F06.5: nunca anunciar ganho ilustrativo. Online o snapshot pode conter outras ações;
+    // só o histórico autoritativo informa o resultado até existir delta explícito no protocolo.
+    const delta = onlineCard ? null : game.players[me.id].cash - cashBefore;
+    if (delta > 0) floatingCash('+' + money.format(delta), r.left + r.width / 2, r.top, '#7fda5e');
+    sfx(delta === 0 ? 'heal' : 'cash');
+  } else if (card) {
+    // RF-030: som por tipo — defesa/bônus = encher vida · sabotagem = trovão · mercado = registradora
+    if (res.blocked) sfx('bad');
+    else if (card.type === 'sabotagem') sfx('thunder');
+    else if (card.type === 'mercado') sfx('cash');
+    else sfx('heal');
+  }
+  onCloseReveal();
+  render();
+}
+
+/* ═══════════════ CARD REVEAL (implementação única) ══════════ */
+function showCardReveal(card, idx, storeMode, isNew = false) {
+  cardTarget67Reset();
+  if(pack58Opening)pack58Dismiss(false);
+  hideHandSpotlight();
+  if (!card) return;
+  hand58View={ctx:pack58Context(),idx,uid:card.uid,card};
+  const locked=idx>=MdT.HAND_LIMIT;
+  $('reveal-card-mount').innerHTML = locked?`<div class="mdt-locked-reveal">${cardBackHTML(seatCardBack(holderPlayer()?.id))}<p>Carta em reserva · use as mais antigas para liberar.</p></div>`:cardHTML(card);
+  $('card-reveal-panel').className = `card-reveal-panel${isNew ? ' card-glow' : ''}`;
+  $('reveal-btns').innerHTML = giReplace(storeMode||locked
+    ? `<button class="btn btn-sm btn-ghost" onclick="onCloseReveal()">${locked?'✓ Guardada na reserva':'✓ Guardada na mão'}</button>`
+    : `<button class="btn btn-gold btn-md" onclick="onPlayCard(${idx})">⚡ Usar Agora</button>
+       <button class="btn btn-sm btn-ghost" onclick="onCloseReveal()">📦 Guardar</button>`);
+  $('card-reveal-overlay').classList.add('open');
+  revealOpenNow = true; renderTimer(); // RF-130
+}
+function onCloseReveal() {
+  cardTarget67Reset();
+  hand58View=null;
+  if(pack58Opening){pack58Dismiss();return;}
+  const rp = $('card-reveal-panel');
+  if (rp) rp.classList.remove('card-glow');
+  $('card-reveal-overlay').classList.remove('open');
+  revealOpenNow = false; renderTimer(); // RF-130
+}
+/** Abre a carta da mão do jogador ativo pelo índice (sem serialização inline). */
+function onOpenHandCard(idx) {
+  if (!game || game.gameOver) return;
+  const me = holderPlayer();
+  if (!me || me.role !== 'human') return;
+  const card = (me.hand || [])[idx];
+  if (!card||idx>=MdT.HAND_LIMIT) return;
+  // RN-030/RF-078: na vez dos outros a carta já sai jogável; na própria vez segue exigindo o dado
+  const readonly = !!game.rulesOpen || (me.id === game.activePlayer ? !MdT.canAct(game) : false);
+  showCardReveal(card, idx, readonly);
+}
+
+/* ═════════════════════ FARMERS DRAWER ═══════════════════════ */
+function onFarmers(open) {
+  if(open)closeGameMenu();
+  if (open) focusedFarmer = -1;
+  $('farmers-drawer').classList.toggle('open', open);
+  $('farmers-overlay').classList.toggle('open', open);
+  const trig = $('farmers-trigger');
+  trig.classList.toggle('hidden', open);
+  farmersOpenNow = !!open; renderTimer(); // RF-130
+  if (open) renderFarmers();
+}
+
+/* ═══ BANCO (RF-053/RN-027): cofre, empréstimo e bolsa ═══ */
+let bankOpen = false, bankTab = 'conta';
+let bank59Return=null;
+/* P62: cartão retrátil, teclado local e atualização não destrutiva do visor. */
+let bank62Key=null,bank62Restoring=false,bank62Pointer='',bank62DockTimer=null;
+function bank62DockPointer(ev){bank62Pointer=ev.pointerType||'';}
+function bank62CollapseDock(){
+  const d=$('bank-dock62');d?.classList.remove('revealed');d?.setAttribute('aria-expanded','false');
+  clearTimeout(bank62DockTimer);bank62DockTimer=null;
+}
+function bank62Dock(ev){
+  if(!game||game.gameOver||bankOpen)return;
+  const d=$('bank-dock62');
+  if((bank62Pointer==='touch'||bank62Pointer==='pen'||window.matchMedia('(pointer:coarse)').matches)&&ev?.detail!==0&&!d.classList.contains('revealed')){
+    d.classList.add('revealed');d.setAttribute('aria-expanded','true');sfx('click');
+    clearTimeout(bank62DockTimer);bank62DockTimer=setTimeout(bank62CollapseDock,7000);return;
+  }
+  bank62CollapseDock();onBank(true);
+}
+document.addEventListener('pointerdown',ev=>{
+  if(!ev.target.closest('#bank-dock62'))bank62CollapseDock();
+},true);
+function bank62KeypadHTML(){
+  const keys=['1','2','3','4','5','6','7','8','9','clear','0','back','done'];
+  const names={clear:'Limpar',back:'Apagar',done:'Concluir'};
+  return `<div id="bank62-keypad" class="bank62-keypad" hidden><section class="bank62-pad" aria-label="Teclado numérico">
+    <header class="bank62-pad-head">Teclado numérico<button type="button" aria-label="Fechar teclado" onclick="bank62CloseKeypad(true)">×</button></header>
+    <div class="bank62-pad-value"><span id="bank62-k-label"></span><output id="bank62-k-value" aria-live="polite"></output></div>
+    <div class="bank62-pad-grid">${keys.map(key=>`<button type="button" data-bankkey="${key}" onclick="bank62Press('${key}')">${names[key]||key}</button>`).join('')}</div>
+  </section></div>`;
+}
+function bank62KeyInput(el){
+  return el?.matches?.('#bank-window input[type="number"][id]') && !el.disabled && !el.closest('[hidden]');
+}
+function bank62OpenKeypad(el){
+  if(!bankOpen||bank62Restoring||!bank62KeyInput(el))return;
+  if(bank62Key?.id!==el.id)bank62Key={id:el.id,seat:$('bank-window')?._bankSeat58,replace:true};
+  bank62SyncKeypad();
+}
+function bank62CloseKeypad(restore=false){
+  const target=bank62Key&&$(bank62Key.id);bank62Key=null;
+  const box=$('bank62-keypad');if(box)box.hidden=true;
+  if(restore&&bank62KeyInput(target)){bank62Restoring=true;target.focus({preventScroll:true});bank62Restoring=false;}
+}
+function bank62SyncKeypad(){
+  const box=$('bank62-keypad');if(!box)return;
+  const el=bank62Key&&$(bank62Key.id);
+  if(!bank62KeyInput(el)||bank62Key.seat!==$('bank-window')?._bankSeat58){bank62CloseKeypad(false);return;}
+  box.hidden=false;
+  $('bank62-k-label').textContent=el.getAttribute('aria-label')||el.placeholder||'Valor';
+  $('bank62-k-value').value=el.value||'0';
+}
+function bank62Press(key){
+  const el=bank62Key&&$(bank62Key.id);
+  if(!bank62KeyInput(el)){bank62CloseKeypad(false);return;}
+  if(key==='done'){sfx('click');bank62CloseKeypad(true);return;}
+  let value=el.value.replace(/\D/g,'');
+  if(key==='clear')value='';
+  else if(key==='back')value=bank62Key.replace?'':value.slice(0,-1);
+  else if(/^\d$/.test(key)){
+   value=(bank62Key.replace?'':value)+key;
+   value=value.replace(/^0+(?=\d)/,'');
+   // Todos os valores do motor bancário são inteiros positivos de 32 bits.
+   if(value.length>10||Number(value)>2147483647)return;
+  }else return;
+  bank62Key.replace=false;el.value=value;
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  bank62SyncKeypad();sfx('click');
+}
+document.addEventListener('focusin',e=>{if(bank62KeyInput(e.target))bank62OpenKeypad(e.target);});
+document.addEventListener('click',e=>{if(bank62KeyInput(e.target))bank62OpenKeypad(e.target);},true);
+document.addEventListener('input',e=>{
+ if(bank62Key?.id===e.target.id){bank62Key.replace=false;bank62SyncKeypad();}
+});
+document.addEventListener('keydown',e=>{
+ if(bankOpen&&bank62Key&&e.target.id===bank62Key.id&&e.key==='Enter'){
+  e.preventDefault();bank62CloseKeypad(true);
+ }
+});
+
+function bank62Scroller(win=$('bank-window')){
+ const screen=win?.querySelector('.atm-screen');
+ return screen&&getComputedStyle(screen).overflowY==='auto'?screen:win?.querySelector('.bank62-body');
+}
+function bank62ShowOperations(){
+ const w=$('bank-window'), body=w?.querySelector('.bank62-body'), screen=w?.querySelector('.atm-screen'), nav=w?.querySelector('.mdt-bank-tabs'), scroller=bank62Scroller(w);
+ if(!body||!screen||!nav||!scroller)return;
+ if(scroller===body){body.scrollTop=0;return;}
+ // In a short viewport, reveal the selected operation below the sticky navigation.
+ if(screen.scrollHeight>screen.clientHeight+1){
+   const top=screen.scrollTop+body.getBoundingClientRect().top-screen.getBoundingClientRect().top-nav.getBoundingClientRect().height-8;
+   screen.scrollTop=Math.max(0,top);
+ }
+}
+
+function bank59FocusKey(el){
+ if(!el)return null;
+ if(el.id)return 'id:'+el.id;
+ if(el.dataset?.bankTab)return 'tab:'+el.dataset.bankTab;
+ const action=el.getAttribute?.('onclick');
+ return action?'action:'+action:null;
+}
+function bank59Focusables(){
+ const all=[...($('bank-window')?.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]')||[])].filter(el=>el.getClientRects().length&&!el.closest('[hidden]'));
+ return bank62Key?all.filter(el=>el.id===bank62Key.id||el.closest('#bank62-keypad')):all;
+}
+function bank59Keys(e){
+ if(!bankOpen||!$('mdt-effect-overlay')?.hidden||tutorial36.active||currentModal)return;
+ if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();if(bank62Key)bank62CloseKeypad(true);else onBank(false);return;}
+ if(e.key!=='Tab')return;
+ const targets=bank59Focusables(),i=targets.indexOf(document.activeElement);
+ if(!targets.length){e.preventDefault();$('bank-window')?.focus();return;}
+ if(i===-1||(e.shiftKey&&i===0)||(!e.shiftKey&&i===targets.length-1)){
+  e.preventDefault();targets[e.shiftKey?targets.length-1:0].focus();
+ }
+}
+document.addEventListener('keydown',bank59Keys,true);
+function onBankTab(id) { if(!['conta','credito','p2p','bolsa'].includes(id))return;bank62CloseKeypad(false);bankTab=id;applyBankTab();bank62ShowOperations();sfx('click'); }
+function applyBankTab(){const win=$('bank-window');if(!win||!win.querySelectorAll)return;win.querySelectorAll('[data-bank-section]').forEach(el=>{el.hidden=el.dataset.bankSection!==bankTab;});win.querySelectorAll('[data-bank-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.bankTab===bankTab)));}
+const stockHist = {}; // sid → { k: 'T:R', pts: [preços] } — sparkline da rodada
+function onBank(open) {
+  const wasOpen=bankOpen;
+  if(open&&!wasOpen){bank59Return=$('mdt-game-menu')?.open?$('mdt-menu-edge'):document.activeElement;closeGameMenu();}
+  bankOpen = !!open;
+  bank62CollapseDock();if(!bankOpen)bank62CloseKeypad(false);
+  const ov = $('bank-overlay'); if (!ov) return;
+  ov.classList.toggle('show', bankOpen);
+  const win=$('bank-window');
+  if(!bankOpen&&win){win._bankSeat58=null;win._bankHTML58=null;win.scrollTop=0;win.innerHTML='';}
+  if(bankOpen){const me=holderPlayer();if(me&&(game?.loans?.requests||[]).some(r=>r.to===me.id))bankTab='p2p';}
+  if (bankOpen) {
+    renderBank();sfx('card');
+    if(!wasOpen){
+      const closer=$('bank-window')?.querySelector('button[onclick="onBank(false)"]');
+      (closer||$('bank-window'))?.focus({preventScroll:true});bank62ShowOperations();
+    }
+  } else {
+    sfx('click');
+    if(wasOpen){
+      const target=bank59Return;bank59Return=null;
+      if(target?.getClientRects().length)target.focus({preventScroll:true});
+    }
+  }
+}
+
+// Local opt-in, never forwarded to an online room.
+function recovery68Text(pt,en){return lang62Current==='en'?en:pt;}
+function recovery68HTML(p){
+  if(Net.enabled||game?.localRecovery68!==true||!p||(!p.recovery68&&p.cash>=0))return '';
+  const t=recovery68Text,q=MdT.recoveryQuote68(game,p),r=p.recovery68;
+  const label='<h3 style="font-size:1rem;margin:0 0 6px">'+t('Recuperação rural','Farm recovery')+'</h3>';
+  const wrap=body=>'<section id="bank-recovery68" style="background:#102f24;color:#f0f9f4;border:1px solid #78b58e;border-radius:10px;padding:10px;margin:12px 0;line-height:1.4;overflow-wrap:anywhere">'+label+body+'</section>';
+  if(r)return wrap('<p style="margin:4px 0">'+t('Obrigação restante: ','Remaining obligation: ')+'<b>'+money.format(q.debt)+'</b> · '+t('Pago: ','Paid: ')+money.format(r.paid)+'</p><p style="margin:4px 0">'+(q.debt>0?t('No fechamento, após a carência de um turno, 50% do excedente à reserva operacional será amortizado. Cofre intocado; novos investimentos, cartas, depósitos e empréstimos suspensos até quitar. No fim: −1 ponto a cada R$ 10 mil não quitados (total mínimo zero).','At each close, after one turn of grace, 50% of cash above the operating reserve is repaid. Savings untouched; new investments, cards, deposits and borrowing paused until repayment. At the end: −1 point per R$ 10,000 unpaid (score floor zero).'):t('Quitada. Uma recuperação por partida.','Paid off. One recovery per match.'))+'</p>');
+  const reasons={
+    disabled:t('Indisponível.','Unavailable.'),turn:t('Disponível após produzir, na sua vez.','Available after producing on your turn.'),
+    closures:t('São exigidos dois fechamentos seguidos com déficit real.','Requires two consecutive closes with a genuine deficit.'),
+    liquidity:t('Venda estoque, retire reservas voluntariamente ou aguarde: o déficit líquido deve alcançar R$ 15 mil.','Sell inventory, withdraw reserves voluntarily or wait: the net deficit must reach R$ 15,000.'),
+    late:t('Partida próxima do fim.','The match is nearing its end.'),p2p:t('Conclua ou cancele os contratos e pedidos entre jogadores.','Settle or cancel player-to-player contracts and requests.')
+  };
+  if(!q.ok)return wrap('<p style="margin:4px 0">'+esc(reasons[q.code]||reasons.disabled)+'</p>');
+  return wrap('<p style="margin:4px 0">'+t('Transferir do caixa negativo: ','Move out of negative cash: ')+'<b>'+money.format(q.principal)+'</b></p><p style="margin:4px 0">'+t('Taxa de 10%: ','10% fee: ')+money.format(q.fee)+' · '+t('Dívida total: ','Total debt: ')+'<b>'+money.format(q.total)+'</b></p><p style="margin:4px 0">'+t('Caixa após reestruturar: ','Cash after restructuring: ')+'<b>'+money.format(q.afterCash)+'</b></p><p style="margin:4px 0">'+t('Uma vez por partida, máximo R$ 400 mil. Não é dinheiro grátis. Cofre, bens e outras dívidas permanecem. Carência de um turno; depois, 50% do excedente à reserva no fechamento. Sem novos investimentos, cartas, depósitos ou empréstimos até quitar. Dívida de recuperação não quitada no fim: −1 ponto a cada R$ 10 mil (arredondado para cima, total mínimo zero).','Once per match, maximum R$ 400,000. Not free money. Savings, property and other debts remain. One turn of grace, then 50% of closing cash above the reserve. No new investments, cards, deposits or borrowing until repaid. Unpaid recovery debt at the end: −1 point per R$ 10,000 (rounded up, score floor zero).')+'</p><button class="btn btn-gold btn-md atm-key" onclick="onRecovery68Request('+q.principal+','+q.fee+')">'+t('Confirmar reestruturação','Confirm restructuring')+'</button>');
+}
+function onRecovery68Request(principal,fee){
+  if(Net.enabled||!canUse())return;
+  dispatch('requestRecovery68',[principal,fee],{modalRefresh:false,sound:'good',onOk:()=>renderBank()});
+}
+
+function renderBank() {
+  const win = $('bank-window'); if (!win || !bankOpen || !game) return;
+  // RN-047 c: online o banco mostra SEMPRE a sua conta (dívidas privadas); no passa-e-joga local, a da vez
+  const p = balanceHolder(); if (!p) return;
+  const viewSeat = p.id;
+  const can = canUse();
+  const mk = game.market && game.market.stocks ? game.market.stocks : {};
+  const loan = p.bank && p.bank.loan;
+  const saved = p.bank ? p.bank.saved : 0;
+  const lots = (p.bank && p.bank.stocks) || {};
+  const portfolio = Object.entries(lots).reduce((v, [sid, lot]) => v + (mk[sid] ? mk[sid].price * lot.qty : 0), 0);
+  const hint = can ? '' : `<div style="font-size:calc(11px * var(--mdt-text-scale));color:#8a6a20;background:#fdf3d0;border:1px solid #e8d09a;border-radius:8px;padding:7px 10px;margin-top:10px">🎲 Operações liberadas na sua vez, depois de Produzir (rolar o dado).</div>`;
+
+  // ── RF-094…RF-096/RN-046: empréstimo entre jogadores (P2P) ──
+  const mySeat = viewSeat;
+  const pMe = p;
+  const nameOf = (id) => (game.players[id] && game.players[id].name) || `Assento ${id + 1}`;
+  const L = game.loans || { requests: [], list: [] };
+  const p2pIn = L.requests.filter(r => r.to === mySeat);
+  const p2pOut = L.requests.filter(r => r.from === mySeat);
+  const p2pOwe = L.list.filter(l => l.from === mySeat);  // eu devo (sou o devedor)
+  const p2pLent = L.list.filter(l => l.to === mySeat);   // emprestei (sou o credor)
+  const p2pRow = (inner, bg, bd) => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:${bg};border:1.5px solid ${bd};border-radius:9px;padding:6px 9px;margin-bottom:5px">${inner}</div>`;
+  const p2pInHTML = p2pIn.length ? `<div style="margin-top:10px"><div style="font-size:calc(12px * var(--mdt-text-scale));font-weight:800;color:#7c2e12;margin-bottom:5px">📨 Pedidos recebidos (${p2pIn.length}) — você decide:</div>` + p2pIn.map(r => p2pRow(
+    `<span style="flex:1;font-size:calc(12px * var(--mdt-text-scale));color:#16304d">🙋 <strong>${esc(nameOf(r.from))}</strong> pede <strong>${money.format(r.amount)}</strong> emprestado</span>
+     <button class="btn btn-green btn-sm" ${MdT.recoveryBlocked68(pMe) || MdT.recoveryBlocked68(game.players[r.from]) || pMe.cash < r.amount ? 'disabled title="Caixa insuficiente para emprestar o valor integral"' : ''} onclick="onP2pAnswer(${r.id},1)">✔ Aceitar</button>
+     <button class="btn btn-red btn-sm" onclick="onP2pAnswer(${r.id},0)">✖ Recusar</button>`, '#fff7e8', '#ecd9a8')).join('') + '</div>' : '';
+  const p2pOutHTML = p2pOut.length ? `<div style="margin-top:10px"><div style="font-size:calc(12px * var(--mdt-text-scale));font-weight:800;color:#5a4632;margin-bottom:5px">⏳ Pedidos enviados — aguardando resposta:</div>` + p2pOut.map(r => p2pRow(
+    `<span style="flex:1;font-size:calc(12px * var(--mdt-text-scale));color:#16304d">Para <strong>${esc(nameOf(r.to))}</strong>: <strong>${money.format(r.amount)}</strong></span>
+     <button class="btn btn-red btn-sm" onclick="onP2pCancel(${r.id})">↩ Cancelar</button>`, '#f4f7fb', '#d3deea')).join('') + '</div>' : '';
+  const p2pLiveHTML = (p2pOwe.length || p2pLent.length) ? `<div style="margin-top:10px"><div style="font-size:calc(12px * var(--mdt-text-scale));font-weight:800;color:#16304d;margin-bottom:5px">📑 Contratos em andamento — sem juros, quitação automática:</div>` +
+    p2pOwe.map(l => p2pRow(`<span style="flex:1;font-size:calc(12px * var(--mdt-text-scale));color:#7c2e12">🔴 Você deve <strong>−${money.format(l.left)}</strong> a <strong>${esc(nameOf(l.to))}</strong> — sai do caixa sozinho quando você tiver o valor</span>`, '#fdeeee', '#efc5c5')).join('') +
+    p2pLent.map(l => p2pRow(`<span style="flex:1;font-size:calc(12px * var(--mdt-text-scale));color:#1d5c31">🟢 A receber de <strong>${esc(nameOf(l.from))}</strong>: <strong>+${money.format(l.left)}</strong> — volta ao seu caixa automaticamente</span>`, '#eef7ef', '#c8e3cd')).join('') + '</div>' : '';
+
+  // ── sparklines: alimenta histórico por rodada ──
+  const rk = `T${game.seasonNumber}:R${game.round}`;
+  (MdT.stocks || []).forEach(def => {
+    const q = mk[def.id]; if (!q) return;
+    const h = stockHist[def.id] || (stockHist[def.id] = { k: rk, pts: [q.price] });
+    if (h.k !== rk) { h.k = rk; h.pts.push(q.price); if (h.pts.length > 24) h.pts.splice(0, h.pts.length - 24); }
+  });
+  const spark = (sid) => {
+    const h = stockHist[sid]; if (!h || h.pts.length < 2) return '<div style="height:26px"></div>';
+    const pts = h.pts, lo = Math.min(...pts), hi = Math.max(...pts), sp = hi - lo || 1;
+    const step = 104 / (pts.length - 1);
+    const d = pts.map((v, i) => `${(3 + i * step).toFixed(1)},${(23 - ((v - lo) / sp) * 19).toFixed(1)}`).join(' ');
+    const up = pts[pts.length - 1] >= pts[0];
+    return `<svg width="110" height="26" viewBox="0 0 110 26"><polyline points="${d}" fill="none" stroke="${up ? '#4fd08a' : '#ff7a6b'}" stroke-width="2"/><circle cx="${(3 + (pts.length - 1) * step).toFixed(1)}" cy="${(23 - ((pts[pts.length - 1] - lo) / sp) * 19).toFixed(1)}" r="2.4" fill="${up ? '#4fd08a' : '#ff7a6b'}"/></svg>`;
+  };
+
+  const stockCards = (MdT.stocks || []).map(def => {
+    const q = mk[def.id] || { price: def.base, prev: def.base, trend: 0 };
+    const chg = q.prev > 0 ? ((q.price - q.prev) / q.prev) * 100 : 0;
+    const up = q.price >= q.prev;
+    const lot = lots[def.id];
+    const pm = lot && lot.qty ? lot.spent / lot.qty : 0;
+    const pl = lot && lot.qty ? ((q.price - pm) / (pm || 1)) * 100 : null;
+    return `<div class="stock-card ${up ? 'up' : 'down'}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+        <span style="font-weight:800;font-size:calc(13px * var(--mdt-text-scale));color:#dff1ff">${def.icon} ${def.id}</span>
+        <span style="font-family:'Fraunces',serif;font-weight:800;font-size:calc(15px * var(--mdt-text-scale));color:#bfe9ff;text-shadow:0 0 8px rgba(120,200,255,.5)">${money.format(q.price)}</span>
+      </div>
+      <div style="font-size:calc(10px * var(--mdt-text-scale));color:#9db8cc">${esc(def.name)} · ${esc(def.desc)}</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+        ${spark(def.id)}
+        <span style="font-size:calc(11px * var(--mdt-text-scale));font-weight:800;color:${up ? '#4fd08a' : '#ff7a6b'}">${up ? '▲' : '▼'} ${Math.abs(chg).toFixed(2)}%</span>
+      </div>
+      ${lot && lot.qty ? `<div style="font-size:calc(10px * var(--mdt-text-scale));color:#cfe9ff">Você: <strong>${lot.qty}</strong> ações · PM ${money.format(pm)} · <span style="color:${pl >= 0 ? '#4fd08a' : '#ff7a6b'};font-weight:800">${pl >= 0 ? '+' : ''}${pl.toFixed(1)}%</span> (${money.format(lot.qty * q.price)})</div>` : '<div style="font-size:calc(10px * var(--mdt-text-scale));color:#9db8cc">Você ainda não tem esta ação.</div>'}
+      <div class="bank59-stock-actions">
+        <input class="bank-input" style="width:64px;padding:4px 7px" type="number" min="1" value="10" id="stq-${def.id}" aria-label="Quantidade de ações ${def.id}" inputmode="none"/>
+        <button class="btn btn-green btn-sm" style="flex:1" ${!can || MdT.recoveryBlocked68(p) || p.cash < q.price ? 'disabled' : ''} onclick="onBankBuyStock('${def.id}')">Comprar</button>
+        <button class="btn btn-red btn-sm" style="flex:1" ${!can || !lot || !lot.qty ? 'disabled' : ''} onclick="onBankSellStock('${def.id}')">Vender</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  const p2pSel = game.players.filter(pl => pl.id !== pMe.id).map(pl => `<option value="${pl.id}">${pl.role === 'bot' ? '(IA) ' : ''}${esc(pl.name)}${pl.role === 'bot' ? ' (IA decide na hora)' : ''}</option>`).join('');
+  const bankHTML58 = giReplace(`
+  <header class="bank62-terminal"><span class="bank62-terminal-card" aria-hidden="true"></span><div class="bank62-brand">Banco Rural<small>Mestres da Terra · Terminal 24h</small></div><button class="btn btn-red btn-sm" onclick="onBank(false)">✕ Fechar</button></header>
+  <div class="atm-screen"><div class="mdt-atm-status"><span class="mdt-atm-led"></span> TERMINAL BANCÁRIO <span>• BANCO RURAL</span></div>
+  <div class="mdt58-bank-head">
+    <div>
+      <div id="bank-title59" class="bank-title">Sua conta</div>
+      <div class="bank62-user">${esc(p.name)} · 🔒 Dívidas privadas</div>
+    </div>
+  </div>
+  <div class="mdt58-bank-totals">
+    <div style="flex:1;min-width:130px;background:linear-gradient(135deg,#06283f,#04141f);border:1.5px solid rgba(140,210,255,.3);border-radius:12px;padding:12px;color:#dff1ff;box-shadow:inset 0 0 16px rgba(0,0,0,.55)">
+      <div style="font-size:calc(10px * var(--mdt-text-scale));opacity:.75">💵 Caixa</div><div style="font-family:'Fraunces',serif;font-size:calc(21px * var(--mdt-text-scale));font-weight:800;text-shadow:0 0 10px rgba(120,220,255,.55)">${money.format(p.cash)}</div>
+    </div>
+    <div style="flex:1;min-width:130px;background:linear-gradient(135deg,#3a2606,#1c1203);border:1.5px solid rgba(240,190,90,.35);border-radius:12px;padding:12px;color:#ffe2a8;box-shadow:inset 0 0 16px rgba(0,0,0,.55)">
+      <div style="font-size:calc(10px * var(--mdt-text-scale));opacity:.8">🐷 Cofre</div><div style="font-family:'Fraunces',serif;font-size:calc(21px * var(--mdt-text-scale));font-weight:800;text-shadow:0 0 10px rgba(255,205,90,.5)">${money.format(saved)}</div>
+    </div>
+    <div style="flex:1;min-width:130px;background:linear-gradient(135deg,#341010,#180606);border:1.5px solid rgba(255,140,120,.3);border-radius:12px;padding:12px;color:#ffc4b8;box-shadow:inset 0 0 16px rgba(0,0,0,.55)">
+      <div style="font-size:calc(10px * var(--mdt-text-scale));opacity:.8">🏦 Empréstimo</div><div style="font-family:'Fraunces',serif;font-size:calc(21px * var(--mdt-text-scale));font-weight:800;text-shadow:0 0 10px rgba(255,120,100,.5)">${loan ? '−' + money.format(loan.leftAmount) : 'sem dívida'}</div>
+    </div>
+    <div style="flex:1;min-width:130px;background:linear-gradient(135deg,#0c2e1c,#051810);border:1.5px solid rgba(120,235,160,.3);border-radius:12px;padding:12px;color:#b7f5c9;box-shadow:inset 0 0 16px rgba(0,0,0,.55)">
+      <div style="font-size:calc(10px * var(--mdt-text-scale));opacity:.8">📈 Carteira de ações</div><div style="font-family:'Fraunces',serif;font-size:calc(21px * var(--mdt-text-scale));font-weight:800;text-shadow:0 0 10px rgba(110,255,160,.5)">${money.format(portfolio)}</div>
+    </div>
+  </div>
+  <nav class="mdt-bank-tabs" aria-label="Operações bancárias">${[['conta','Cofre e conta','coin'],['credito','Crédito','coin'],['p2p',`Entre jogadores${p2pIn.length?' ('+p2pIn.length+')':''}`,'farmers'],['bolsa','Bolsa de valores','chart-up']].map(([id,name,icon])=>`<button class="atm-key" data-bank-tab="${id}" aria-pressed="${id===bankTab}" onclick="onBankTab('${id}')">${giIcon(icon)} ${name}</button>`).join('')}</nav>
+  <div class="bank62-body">
+  ${hint}
+  <div class="bank-sec" data-bank-section="conta">
+    <div class="bank-sec-title">🐷 Cofre — guarde dinheiro e retire quando quiser</div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <input class="bank-input" id="bank-amt" aria-label="Valor em reais no cofre" inputmode="none" type="number" min="1" placeholder="Valor R$"/>
+      <button class="btn btn-blue btn-sm atm-key" onclick="onBankAmt(1000)">1 mil</button>
+      <button class="btn btn-blue btn-sm atm-key" onclick="onBankAmt(10000)">10 mil</button>
+      <button class="btn btn-blue btn-sm atm-key" onclick="onBankAmt(-1)">Metade</button>
+      <button class="btn btn-blue btn-sm atm-key" onclick="onBankAmt(0)">Tudo</button>
+      <span style="flex:1"></span>
+      <button class="btn btn-green btn-md atm-key" ${(!can||MdT.recoveryBlocked68(p)) ? 'disabled' : ''} onclick="onBankDeposit()">Guardar</button>
+      <button class="btn btn-gold btn-md atm-key" ${!can || saved <= 0 ? 'disabled' : ''} onclick="onBankWithdraw()">Retirar</button>
+    </div>
+  </div>
+  <div class="bank-sec" data-bank-section="credito">
+    <div class="bank-sec-title">🏦 Empréstimo bancário</div>
+    ${recovery68HTML(p)}
+    ${loan ? `
+      <div class="bank63-loan" id="bank63-active-loan">${bank63ActiveLoanHTML(loan)}</div>`
+    : `
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input class="bank-input" id="loan-amt" aria-label="Valor do empréstimo em reais" inputmode="none" type="number" min="${MdT.BALANCE.LOAN_MIN}" max="${MdT.BALANCE.LOAN_MAX}" step="1" value="20000" oninput="onLoanSim()"/>
+        <select class="bank-input" style="width:84px" id="loan-n" aria-label="Quantidade de parcelas" onchange="onLoanSim()">
+          <option value="2">2×</option><option value="3" selected>3×</option><option value="4">4×</option><option value="6">6×</option>
+        </select>
+        <div id="loan-sim" class="bank63-loan" aria-live="polite"></div>
+        <button class="btn btn-gold btn-md atm-key" ${(!can||MdT.recoveryBlocked68(p)) ? 'disabled' : ''} onclick="onBankLoan()">🤝 Pegar empréstimo</button>
+      </div>
+      <div class="bank63-range"><span>Valor mínimo</span>: <strong>${money.format(MdT.BALANCE.LOAN_MIN)}</strong> · <span>Valor máximo</span>: <strong>${money.format(MdT.BALANCE.LOAN_MAX)}</strong> · <span>Um empréstimo bancário por vez.</span></div>`}
+  </div>
+  <div class="bank-sec" data-bank-section="p2p">
+    <div class="bank-sec-title">🤝 Empréstimo entre jogadores — peça a um colega; sem juros, a devolução cai sozinha quando você tiver o valor</div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <select class="bank-input" style="width:210px" id="p2p-to" aria-label="Jogador que receberá o pedido">%%P2P_SEL%%</select>
+      <input class="bank-input" id="p2p-amt" aria-label="Valor solicitado em reais" inputmode="none" type="number" min="${MdT.BALANCE.LOAN_MIN}" max="${MdT.BALANCE.LOAN_MAX}" step="500" value="20000"/>
+      <button class="btn btn-gold btn-md atm-key" ${(!can||MdT.recoveryBlocked68(p)) ? 'disabled title="Na sua vez, depois de Produzir"' : ''} onclick="onP2pAsk()">💸 Solicitar empréstimo</button>
+      <span style="font-size:calc(10px * var(--mdt-text-scale));color:#9db8cc">o colega aceita ou recusa no banco dele · valores ${money.format(MdT.BALANCE.LOAN_MIN)}–${money.format(MdT.BALANCE.LOAN_MAX)}</span>
+    </div>
+    ${p2pInHTML}
+    ${p2pOutHTML}
+    ${p2pLiveHTML}
+    ${!p2pIn.length && !p2pOut.length && !p2pOwe.length && !p2pLent.length ? '<div style="font-size:calc(10px * var(--mdt-text-scale));color:#9db8cc;margin-top:7px">Nenhum pedido ou contrato por aqui — que tal ajudar (ou pedir ajuda a) um vizinho? 🌾</div>' : ''}
+  </div>
+  <div class="bank-sec" data-bank-section="bolsa">
+    <div class="bank-sec-title">📈 Bolsa de valores — ações do agro que sobem e descem a cada rodada</div>
+    <div class="bank59-stock-grid">${stockCards}</div>
+  </div></div></div><footer class="bank62-footer"><span>Cartão inserido</span><span class="atm-slot" aria-hidden="true"></span><span>Banco Rural</span></footer>${bank62KeypadHTML()}`).replace('%%P2P_SEL%%', () => p2pSel);
+  const sameSeat=win._bankSeat58===viewSeat;
+  if(!sameSeat)bank62CloseKeypad(false);
+  if(sameSeat && win._bankHTML58===bankHTML58){applyBankTab();bank62SyncKeypad();return;}
+  const draft=new Map(), scroll=sameSeat?(bank62Scroller(win)?.scrollTop||0):0;
+  const focused=sameSeat && win.contains?.(document.activeElement) ? bank59FocusKey(document.activeElement) : null;
+  if(sameSeat)win.querySelectorAll?.('input[id],select[id]').forEach(field=>draft.set(field.id,field.value));
+  win.innerHTML=bankHTML58;
+  win._bankSeat58=viewSeat;

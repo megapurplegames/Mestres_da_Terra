@@ -1,0 +1,500 @@
+  }
+  function closeTax(game,p) {
+    const t=taxState(p),base=Math.max(0,fiscalProfit(p,true)), target=Math.round(base*(game.taxRate??.03));
+    const due=Math.max(0,target-t.seasonAssessed),interest=Math.ceil(Math.max(0,t.debt-t.currentDebt)*.01);
+    t.seasonAssessed+=due;t.currentDebt+=due;t.debt+=due+interest;t.assessedRevenue=p.revenue;
+    const paid=collectTax(p,t);t.last={base,due,interest,paid,debt:t.debt};
+    if(due||interest||paid)appendLog(game,`🧾 ${p.name}: antecipação ${fmt(due)} · pago ${fmt(paid)} · conta pendente ${fmt(t.debt)}${interest?` (juros ${fmt(interest)})`:''}.`,t.debt?'warning':'normal',[p.id]);
+    return {...t.last};
+  }
+  function settleSeasonTax(game,p){
+    const t=taxState(p);if(t.lastSeason?.season===game.seasonNumber)return t.lastSeason;
+    const q=seasonTaxQuote(game,p), delta=q.due-t.seasonAssessed;let refund=0;
+    if(delta>=0){t.debt+=delta;t.currentDebt+=delta;}else{
+      const cancel=Math.min(t.currentDebt,-delta);t.currentDebt-=cancel;t.debt-=cancel;
+      refund=-delta-cancel;if(refund){p.cash+=refund;p.expenses-=refund;p.seasonExpenses-=refund;t.fiscalExpenses-=refund;t.seasonFiscalExpenses-=refund;t.paid-=refund;}
+    }
+    const paid=collectTax(p,t),fine=t.debt>0?Math.ceil(t.debt*.02):0;
+    t.debt+=fine;t.currentDebt=0;t.lastSeason={season:game.seasonNumber,...q,adjustment:delta,refund,paid,fine,debt:t.debt};
+    if(fine&&game.seasonNumber<game.totalSeasons)t.pendingSanction={season:game.seasonNumber+1,fine,debt:t.debt};
+    t.seasonAssessed=0;t.seasonFiscalExpenses=0;
+    appendLog(game,`🧾 ${p.name}: acerto da temporada ${fmt(q.due)}, antecipações ${fmt(q.advance)}, ajuste ${fmt(delta)}, restituição ${fmt(refund)}, pago agora ${fmt(paid)}, multa ${fmt(fine)}, dívida ${fmt(t.debt)}.`,t.debt?'warning':'normal',[p.id]);
+    return t.lastSeason;
+  }
+  function fiscalSanctions(game){for(const p of game.players){const t=taxState(p),s=t.pendingSanction;if(s&&s.season===game.seasonNumber){delete t.pendingSanction;effectNotice(game,p,{source:'Banco Rural / fiscalização',kind:'tax',title:'Sanção por imposto em atraso',scope:'Sua fazenda',tone:'negative',description:'A temporada anterior terminou com tributos pendentes.',details:[`Multa de 2%: ${fmt(s.fine)}.`,`Dívida no fechamento: ${fmt(s.debt)}.`,`Juros de 1% por fechamento sobre dívida vencida.`],advice:'Consulte o inventário e pague a conta tributária quando houver saldo. O cofre não é debitado automaticamente.'});}}}
+  function payTaxDebt(game) {
+    if(!canAct(game))return fail('Role o dado para pagar a conta.');
+    const p=active(game),t=taxState(p),paid=collectTax(p,t);
+    if(!paid)return fail('Sem dívida ou saldo disponível.');
+    appendLog(game,`🧾 ${p.name} quitou ${fmt(paid)} da conta tributária.`,'success',[p.id]);return ok({paid,debt:t.debt});
+  }
+  function productionStatus(p,pid,rolled=false) {
+    const first=productTiming[pid]?.first??2, ages=lotAges(p,pid), mature=ages.filter(a=>a>=first).length;
+    const wait=ages.length?Math.min(...ages.map(a=>Math.max(0,first-a))):null;
+    return {total:ages.length,mature,wait,allReadyIn:ages.length?Math.max(...ages.map(a=>Math.max(0,first-a))):null,nextDelivery:wait===null?null:Math.max(wait,rolled?1:0),pct:ages.length?Math.round(100*ages.reduce((n,a)=>n+Math.min(1,Math.max(0,a/first)),0)/ages.length):0};
+  }
+  function recordMarket(game) {
+    const hist=game.marketHistory ||= {};
+    for(const pid of productIds){const q=game.market[pid], a=hist[pid] ||= []; if(!q)continue;
+      const last=a[a.length-1]; if(!last||last.sell!==q.sell||last.processed!==q.processed){a.push({season:game.seasonNumber,round:game.round,sell:q.sell,processed:q.processed});if(a.length>12)a.shift();}
+    }
+  }
+
+  // Local-only recovery. Convert a bounded amount of an existing overdraft into
+  // a liability (never revenue or a positive cash injection). No asset seizure.
+  const RECOVERY68_CAP=400000, RECOVERY68_MIN=15000, RECOVERY68_FEE=.10;
+  function recoveryRemaining68(p) {
+    const r=p?.recovery68;
+    return r?Math.max(0,r.principalLeft||0)+Math.max(0,r.feeLeft||0):0;
+  }
+  function recoveryBlocked68(p){return recoveryRemaining68(p)>0;}
+  function recoveryGuard68(p){return recoveryBlocked68(p)?fail('Recuperação rural: quite a obrigação antes de investir, comprar cartas, guardar dinheiro ou contrair novos empréstimos.'):null;}
+  function recoveryLiquidity68(game,p){
+    const a=fiscalAssets(game,p);
+    const mult=sellMult(p);
+    let stocksValue=0;
+    for(const pid of productIds){
+      const q=game.market?.[pid];if(!q)continue;
+      stocksValue+=Math.max(0,p.inventory?.[pid]||0)*Math.max(0,q.sell||0)*(isStar(game,pid)?STAR_SELL:1)*mult;
+      stocksValue+=Math.max(0,p.processed?.[pid]||0)*Math.max(0,q.processed||0)*mult*(p.procBoostTurns>0?SELL_MULT_GOURMET:1);
+    }
+    for(const sp of specialProducts)stocksValue+=Math.max(0,p.specials?.[sp.id]||0)*Math.max(0,specialSalePrice(game,p,sp));
+    const receivable=(game.loans?.list||[]).filter(ln=>ln.to===p.id).reduce((n,ln)=>n+Math.max(0,ln.left||0),0);
+    return {liquid:Math.ceil(a.saved+a.stocks+a.businessCapital+stocksValue+receivable),inventory:Math.ceil(stocksValue),receivable};
+  }
+  function recoveryDistress68(game,p){
+    if(!game.localRecovery68||p.recovery68)return;
+    const prev=p.recoveryDistress68||{closures:0,key:null};
+    const key=game.seasonNumber+':'+game.round;
+    if(prev.key===key)return;
+    const {liquid}=recoveryLiquidity68(game,p);
+    const distressed=Number.isFinite(p.cash)&&p.cash+liquid<=-RECOVERY68_MIN;
+    p.recoveryDistress68={closures:distressed?Math.min(2,prev.closures+1):0,key};
+  }
+  function recoveryQuote68(game,p=game?active(game):null){
+    const out={ok:false,code:'disabled',debt:recoveryRemaining68(p),count:p?.recoveryDistress68?.closures||0};
+    const stop=code=>({...out,code});
+    if(game?.localRecovery68!==true||!p||game.gameOver)return out;
+    if(p.recovery68)return stop(recoveryBlocked68(p)?'active':'used');
+    if(p!==active(game)||!canAct(game))return stop('turn');
+    // At least two opportunities to service the obligation after current grace.
+    const future=Math.max(0,game.roundsThisSeason-game.round)+Math.max(0,game.totalSeasons-game.seasonNumber)*3;
+    if(future<2)return stop('late');
+    if(out.count<2)return stop('closures');
+    const {liquid}=recoveryLiquidity68(game,p);
+    if(!Number.isSafeInteger(p.cash)||p.cash+liquid>-RECOVERY68_MIN)return stop('liquidity');
+    // Existing P2P contracts stay intact. No restructuring a debtor/creditor
+    // with outstanding private agreements, or while a new agreement is pending.
+    const contracts=[...(game.loans?.list||[]),...(game.loans?.requests||[])];
+    if(contracts.some(c=>c.from===p.id||c.to===p.id))return stop('p2p');
+    const principal=Math.min(-p.cash,RECOVERY68_CAP),fee=Math.ceil(principal*RECOVERY68_FEE);
+    return {...out,ok:true,code:'eligible',principal,fee,total:principal+fee,afterCash:p.cash+principal,liquid};
+  }
+  function requestRecovery68(game,principal,fee){
+    const p=game?active(game):null,q=recoveryQuote68(game,p);
+    if(!q.ok)return fail('Recuperação rural indisponível ('+q.code+').');
+    if(principal!==q.principal||fee!==q.fee)return fail('Condições alteradas. Confira a proposta atualizada.');
+    // Not applyRev: refinancing does not alter taxable revenue, mission rewards,
+    // card counters, harvest metrics, stock, savings, outstanding taxes or loans.
+    p.cash+=q.principal;
+    p.recovery68={principal:q.principal,fee:q.fee,principalLeft:q.principal,feeLeft:q.fee,paid:0,grace:1,season:game.seasonNumber,round:game.round,lastKey:null};
+    appendLog(game,`Banco Rural: ${p.name} reestruturou ${fmt(q.principal)} do caixa negativo, taxa ${fmt(q.fee)}; obrigação ${fmt(q.total)}.`,'warning',[p.id]);
+    return ok({debt:q.total,afterCash:p.cash});
+  }
+  function recoveryRepay68(game,p){
+    if(!game.localRecovery68||!recoveryBlocked68(p))return 0;
+    const r=p.recovery68,key=game.seasonNumber+':'+game.round;
+    if(r.lastKey===key)return 0;
+    r.lastKey=key;
+    if(r.grace>0){r.grace--;return 0;}
+    // After ordinary maintenance, loans and taxes. Keep enough operating cash
+    // for the next month and never touch savings or produce a new negative balance.
+    const reserve=Math.max(10000,forecastUpkeep(p))+(p.tax?.debt||0);
+    let pay=Math.min(recoveryRemaining68(p),Math.max(0,Math.floor((p.cash-reserve)*.50)));
+    if(!Number.isSafeInteger(pay)||pay<=0)return 0;
+    const feePaid=Math.min(pay,r.feeLeft);if(feePaid){applyExp(p,feePaid);r.feeLeft-=feePaid;}
+    const principalPaid=pay-feePaid;p.cash-=principalPaid;r.principalLeft-=principalPaid;r.paid+=pay;
+    appendLog(game,`Banco Rural: ${p.name} amortizou ${fmt(pay)} na recuperação. Restam ${fmt(recoveryRemaining68(p))}.`,recoveryBlocked68(p)?'normal':'success',[p.id]);
+    return pay;
+  }
+
+  // ── RF-053: BANCO (RN-027) — cofre, empréstimo e bolsa ──────
+  const bankGuard = (game) => { const p = active(game); if (!canAct(game)) return [null, fail('Produza (role o dado) antes de usar o banco.')]; return [p, null]; };
+  function bankDeposit(game, amount) {
+    const [p, g] = bankGuard(game); if (g) return g;
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    if (!Number.isSafeInteger(amount) || amount < 1) return fail('Informe um valor inteiro de pelo menos R$ 1.');
+    if (p.cash < amount) return fail(`Faltam ${fmt(amount - p.cash)} para guardar.`);
+    p.cash -= amount; p.bank.saved += amount;
+    appendLog(game, `🐷 ${p.name} guardou ${fmt(amount)} no cofre (total: ${fmt(p.bank.saved)}).`, 'success', [p.id]);
+    return ok({ saved: p.bank.saved });
+  }
+  function bankWithdraw(game, amount) {
+    const [p, g] = bankGuard(game); if (g) return g;
+    if (!Number.isSafeInteger(amount) || amount < 1) return fail('Informe um valor inteiro de pelo menos R$ 1.');
+    if (p.bank.saved < amount) return fail(`O cofre só tem ${fmt(p.bank.saved)}.`);
+    p.bank.saved -= amount; p.cash += amount;
+    appendLog(game, `🐷 ${p.name} retirou ${fmt(amount)} do cofre.`, 'success', [p.id]);
+    settleLoans(game, p); // RN-046 d: dinheiro em mãos quita a dívida P2P na hora
+    return ok({ saved: p.bank.saved });
+  }
+  /** Empréstimo: 1 por vez; cobrança a partir da próxima rodada (grace=1), com ajuste de arredondamento na última parcela. */
+  function bankLoan(game, amount, installments) {
+    const [p, g] = bankGuard(game); if (g) return g;
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    if (![2, 3, 4, 6].includes(installments)) return fail('Parcelas disponíveis: 2×, 3×, 4× ou 6×.');
+    if (!Number.isSafeInteger(amount) || amount < LOAN_MIN || amount > LOAN_MAX) return fail(`Valor do empréstimo entre ${fmt(LOAN_MIN)} e ${fmt(LOAN_MAX)}.`);
+    if (p.bank.loan) return fail('Você já tem um empréstimo em andamento.');
+    const repay = Math.round(amount * (1 + LOAN_INTEREST));
+    const per = Math.round(repay / installments);
+    p.bank.loan = { principal: amount, repay, per, leftAmount: repay, leftN: installments, grace: 1 };
+    p.cash += amount;
+    const last = repay - per * (installments - 1);
+    const plan = last === per ? `${installments}× de ${fmt(per)}` : `${installments - 1}× de ${fmt(per)} + 1× de ${fmt(last)}`;
+    appendLog(game, `🏦 Empréstimo aprovado para ${p.name}: ${fmt(amount)} em ${plan} (total ${fmt(repay)}). 1ª parcela no fim do próximo turno.`, 'success', [p.id]);
+    return ok({ loan: p.bank.loan });
+  }
+  const stockQuote = (game, sid) => game.market && game.market.stocks ? game.market.stocks[sid] : null;
+  function bankBuyStock(game, sid, qty) {
+    const [p, g] = bankGuard(game); if (g) return g;
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    const q = stockQuote(game, sid); const def = stocks.find(s => s.id === sid);
+    if (!q || !def) return fail('Ação desconhecida.');
+    if (!Number.isSafeInteger(qty) || qty < 1 || qty > 2147483647) return fail('Informe uma quantidade inteira de ações maior que zero.');
+    const cost = Math.round(q.price * qty);
+    if (p.cash < cost) return fail(`Faltam ${fmt(cost - p.cash)} para comprar ${qty}× ${sid}.`);
+    p.cash -= cost;
+    const lot = p.bank.stocks[sid] || { qty: 0, spent: 0 };
+    lot.qty += qty; lot.spent += cost;
+    p.bank.stocks[sid] = lot;
+    appendLog(game, `📈 ${p.name} comprou ${qty}× ${sid} (${def.name}) por ${fmt(cost)}.`, 'success', [p.id]);
+    return ok({ qty: lot.qty });
+  }
+  function bankSellStock(game, sid, qty) {
+    const [p, g] = bankGuard(game); if (g) return g;
+    const q = stockQuote(game, sid);
+    const lot = p.bank.stocks[sid];
+    if (!q || !lot || !lot.qty) return fail('Você não possui essa ação.');
+    if (!Number.isSafeInteger(qty) || qty < 1 || qty > 2147483647) return fail('Informe uma quantidade inteira de ações maior que zero.');
+    qty = Math.min(qty, lot.qty);
+    const gain = Math.round(q.price * qty);
+    // baixa o preço médio proporcionalmente para controlar lucro
+    lot.spent = Math.max(0, Math.round(lot.spent * (1 - qty / lot.qty)));
+    lot.qty -= qty;
+    if (!lot.qty) delete p.bank.stocks[sid];
+    p.cash += gain;
+    appendLog(game, `📉 ${p.name} vendeu ${qty}× ${sid} por ${fmt(gain)}.`, 'success', [p.id]);
+    return ok({ gain });
+  }
+
+  // ── RF-094…RF-096: EMPRÉSTIMO ENTRE JOGADORES (RN-046) ───────
+  const P2P_BOT_RESERVE = B.P2P_BOT_RESERVE ?? 25000; // RN-046 e: reserva mínima da IA após emprestar
+  const loansBox = (game) => { if (!game.loans) game.loans = { seq: 1, requests: [], list: [] }; return game.loans; };
+  const loanEvBuf = (game) => { if (!game._loanEvents) game._loanEvents = []; return game._loanEvents; };
+  /** RN-046 d: quitação AUTOMÁTICA e integral — caixa do devedor ≥ dívida ⇒ o banco transfere na hora. Chamado em toda entrada relevante de caixa. */
+  function settleLoans(game, p) {
+    if (!p) return;
+    const L = loansBox(game);
+    if (!L.list.length) return;
+    L.list.slice().forEach(ln => {
+      if (ln.from !== p.id || p.cash < ln.left) return; // from = DEVEDOR (quem pediu); sem quitação parcial
+      const lender = game.players[ln.to];               // to = CREDOR (destinatário do pedido)
+      p.cash -= ln.left;
+      if (lender) lender.cash += ln.left;
+      L.list.splice(L.list.indexOf(ln), 1);
+      appendLog(game, `💸 Quitação automática: ${p.name} devolveu ${fmt(ln.left)} para ${lender ? lender.name : 'o credor'} — empréstimo entre jogadores encerrado! 🎉`, 'success', [ln.from, ln.to]);
+      loanEvBuf(game).push({ type: 'loanRepaid', from: ln.from, to: ln.to, name: p.name, lname: lender ? lender.name : '', amount: ln.left });
+    });
+  }
+  /** RF-094: o jogador DA VEZ (após Produzir) pede empréstimo a outro jogador; IA responde na hora (RN-046 e). */
+  function loanRequest(game, toIdx, amount) {
+    const [p, g] = bankGuard(game); if (g) return g; // RN-046 f: mesma guarda do banco (RN-027)
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    if (!Number.isSafeInteger(toIdx)) return fail('Escolha outro jogador para receber o pedido.');
+    const t = game.players[toIdx];
+    if (!t || toIdx === p.id) return fail('Escolha OUTRO jogador para receber o pedido.');
+    if(recoveryBlocked68(t))return fail('Jogador em recuperação rural não pode conceder empréstimo.');
+    if (!Number.isSafeInteger(amount) || amount < LOAN_MIN || amount > LOAN_MAX) return fail(`Valor do empréstimo entre ${fmt(LOAN_MIN)} e ${fmt(LOAN_MAX)} (sem juros).`);
+    const L = loansBox(game);
+    if (L.requests.some(r => r.from === p.id && r.to === toIdx)) return fail(`Você já tem um pedido aguardando a resposta de ${t.name} (RN-046 b).`);
+    const req = { id: L.seq++, from: p.id, to: toIdx, amount };
+    L.requests.push(req);
+    appendLog(game, `🤝 ${p.name} pediu ${fmt(amount)} emprestado a ${t.name} — aguardando resposta no banco.`, 'normal', [req.from, req.to]);
+    const events = [{ type: 'loanAsk', id: req.id, from: p.id, to: toIdx, name: p.name, amount }];
+    if (t.role === 'bot') { // RN-046 e: reserva de caixa — e não financia quem lidera a partida (RN-076)
+      const reqPlayer = game.players[req.from];
+      const reqLeads = !!(reqPlayer && liveScore(reqPlayer) >= liveScore(t) + 5); // LIDERANDO de verdade (5+ pts à frente)
+      const ans = loanAnswer(game, req.id, t.cash - amount >= P2P_BOT_RESERVE && !reqLeads, toIdx);
+      if (ans && ans.ok && ans.events) events.push(...ans.events);
+    }
+    return ok({ request: req, events });
+  }
+  /** RF-095: destinatário aceita ou recusa. Livre fora da vez (RN-046 f) — local: dono da vez; online: assento explícito. */
+  function loanAnswer(game, id, accept, seat = null) {
+    if (game.gameOver) return fail('Jogo encerrado.');
+    const s = seat == null ? game.activePlayer : seat;
+    if (!Number.isSafeInteger(s)) return fail('Assento inválido.');
+    const p = game.players[s];
+    if (!p) return fail('Assento inválido.');
+    const L = loansBox(game);
+    const req = L.requests.find(r => r.id === id);
+    if (!req) return fail('Pedido não encontrado (já respondido ou cancelado).');
+    if (req.to !== s) return fail('Este pedido foi feito a outro jogador.');
+    const borrower = game.players[req.from];
+    if(accept && (recoveryBlocked68(p)||recoveryBlocked68(borrower)))return fail('Empréstimos suspensos durante a recuperação rural.');
+    const ev = { type: 'loanAnswer', id: req.id, from: req.from, to: req.to, accept: !!accept, name: p.name, amount: req.amount };
+    if (accept) {
+      if (p.cash < req.amount) return fail(`Caixa insuficiente: emprestar ${fmt(req.amount)} exige o valor integral em mãos (RN-046 c).`); // pedido segue na fila
+      L.requests.splice(L.requests.indexOf(req), 1);
+      p.cash -= req.amount;
+      borrower.cash += req.amount;
+      L.list.push({ id: req.id, from: req.from, to: req.to, amount: req.amount, left: req.amount });
+      appendLog(game, `🤝 ${p.name} emprestou ${fmt(req.amount)} a ${borrower.name}. Sem juros: assim que ${borrower.name} tiver o valor, a quitação cai AUTOMATICAMENTE.`, 'success', [req.from, req.to]);
+      return ok({ events: [ev] });
+    }
+    L.requests.splice(L.requests.indexOf(req), 1);
+    appendLog(game, `🚫 ${p.name} recusou o pedido de ${fmt(req.amount)} feito por ${borrower.name}.`, 'warning', [req.from, req.to]);
+    return ok({ events: [ev] });
+  }
+  /** RF-095: o autor cancela um pedido ainda pendente (também livre fora da vez). */
+  function loanCancel(game, id, seat = null) {
+    if (game.gameOver) return fail('Jogo encerrado.');
+    const s = seat == null ? game.activePlayer : seat;
+    if (!Number.isSafeInteger(s)) return fail('Assento inválido.');
+    const p = game.players[s];
+    if (!p) return fail('Assento inválido.');
+    const L = loansBox(game);
+    const req = L.requests.find(r => r.id === id);
+    if (!req) return fail('Pedido não encontrado (já respondido ou cancelado).');
+    if (req.from !== s) return fail('Só quem pediu pode cancelar a solicitação.');
+    L.requests.splice(L.requests.indexOf(req), 1);
+    const tgt = game.players[req.to];
+    appendLog(game, `↩️ ${p.name} cancelou o pedido de ${fmt(req.amount)} feito a ${tgt ? tgt.name : 'outro jogador'}.`, 'normal', [req.from, req.to]);
+    return ok({ events: [{ type: 'loanCancel', id: req.id, from: req.from, to: req.to, name: p.name }] });
+  }
+
+  // ── RF-056: PRODUTOS ESPECIAIS (RN-029) ──────────────────────
+  const specialById = (sid) => specialProducts.find(s => s.id === sid) || null;
+  /** Progresso da receita: ingredientes prontos × necessários. */
+  function specialProgress(p, sp) {
+    let have = 0, need = 0;
+    Object.entries(sp.needs).forEach(([pid, q]) => { need += q; have += Math.min(q, p.processed[pid] ?? 0); });
+    return { have, need, ready: have >= need };
+  }
+  function buyRecipe(game, sid) {
+    const p = active(game);
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    const sp = specialById(sid);
+    if (!sp) return fail('Produto especial desconhecido.');
+    if (!canAct(game)) return fail('Produza (role o dado) antes de comprar receita.');
+    if (!hasEmp(p, 'cozinheira')) return fail('Contrate primeiro a 👩‍🍳 Cozinheira (aba 👥 Equipe).');
+    if (p.recipes[sid]) return fail('Receita já comprada.');
+    if(game.commerceV2 && !businesses.some(b=>b.recipes.includes(sid)&&p.businesses?.[b.id]))return fail('Abra o comércio correspondente primeiro.');
+    const frz = frozenCheck(p); if (frz) return frz;
+    const cost = shopCost(game, p, sp.recipeCost);
+    if (p.cash < cost) return fail(`Faltam ${fmt(cost - p.cash)} para a receita.`);
+    applyExp(p, cost); recordShopPurchase(game,p,sp.recipeCost,cost); p.recipes[sid] = true;
+    appendLog(game, `📜 ${p.name} comprou a receita de ${sp.icon} ${sp.name}!`, 'success');
+    return ok();
+  }
+  /** Produz 1 unidade: exige receita + Cozinheira + ingredientes processados. */
+  function makeSpecial(game, sid) {
+    const p = active(game);
+    const sp = specialById(sid);
+    if (!sp) return fail('Produto especial desconhecido.');
+    if (!canAct(game)) return fail('Produza (role o dado) antes de produzir.');
+    checkBusinessSolvency(game,p);
+    if (!hasEmp(p, 'cozinheira')) return fail('Contrate a 👩‍🍳 Cozinheira para produzir Produtos Especiais.');
+    if (sp.reqEmp && !hasEmp(p, sp.reqEmp)) { const e = employees[sp.reqEmp]; return fail(`Contrate o ${e ? e.icon + ' ' + e.name : sp.reqEmp} para produzir ${sp.name}.`); }
+    if (!p.recipes[sid]) return fail(`Compre a receita de ${sp.name} primeiro.`);
+    p.specialQueue = p.specialQueue || [];
+    if (p.specialQueue.some(q => q.sid === sid)) return fail(`Já existe uma produção de ${sp.name} em andamento — aguarde ficar pronta.`);
+    // RN-035: quantidade = min(maxYield, lotes completos de ingredientes)
+    let batches = Infinity;
+    Object.entries(sp.needs).forEach(([pid, q]) => { batches = Math.min(batches, Math.floor((p.processed[pid] ?? 0) / q)); });
+    const qty = Math.min(sp.maxYield ?? 1, batches);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      const falta = Object.entries(sp.needs).filter(([pid, q]) => (p.processed[pid] ?? 0) < q).map(([pid, q]) => `${q - (p.processed[pid] ?? 0)}× ${products[pid].processedName}`).join(' e ');
+      return fail(`Faltam ingredientes processados: ${falta}.`);
+    }
+    // RN-036: receita de fogão exige o Fogão e gasta 1 uso + 8 ⚡
+    if (sp.stove) {
+      const fog = equipment.fogao || {};
+      if (eqLv(p, 'fogao') <= 0) return fail(`Receita de forno: compre o ${fog.icon || '🔥'} ${fog.name || 'Fogão'} na aba ⚙️ Equipamentos.`);
+      const need = B.SPEC_STOVE_ENERGY ?? 8;
+      if ((p.inventory.energia ?? 0) < need) return fail(`O ${fog.name || 'Fogão'} gasta ${need} ⚡ por uso — compre Energia na loja (você tem ${p.inventory.energia ?? 0}).`);
+      p.inventory.energia -= need;
+      p.equipUses.fogao -= 1;
+      const left = p.equipUses.fogao;
+      appendLog(game, `🔥 ${p.name} ligou o ${fog.name}: −${need} ⚡${left > 0 ? ` (restam ${left} usos)` : ' — o fogão desgastou e ficou guardado para reparo.'}`, left > 0 ? 'normal' : 'warning');
+      if (left <= 0) archiveWornEquipment(p,'fogao',eqLv(p,'fogao'));
+    }
+    Object.entries(sp.needs).forEach(([pid, q]) => { p.processed[pid] -= q * qty; });
+    const rounds = sp.rounds ?? 0;
+    if (rounds <= 0) { // legado: receita instantânea
+      p.specials[sid] = (p.specials[sid] ?? 0) + qty;
+      appendLog(game, `👩‍🍳 ${p.name} produziu ${qty}× ${sp.icon} ${sp.name}! (estoque: ${p.specials[sid]})`, 'success');
+      return ok({ stock: p.specials[sid], qty });
+    }
+    p.specialQueue.push({ sid, qty, left: rounds, total: rounds });
+    appendLog(game, `👩‍🍳 ${p.name} começou a produzir ${qty}× ${sp.icon} ${sp.name} — fica pronto em ${rounds} rodada(s).`, 'success');
+    return ok({ pending: true, qty, rounds });
+  }
+  /** Vende TODA a quantidade do produto: dinheiro integral + 3 pts de conquista por unidade. */
+  // Empresas são uma camada adicional: receitas antigas continuam compatíveis.
+  const businesses = [
+    { id:'padaria', name:'Padaria rural', cost:18000, needs:{ milho:1, vacaLeite:1, abelha:1 }, recipes:['paoQueijo','boloMilho'], art:'paoQueijo' },
+    { id:'laticinios', name:'Laticínios artesanais', cost:15000, needs:{ vacaLeite:2 }, recipes:['queijo','doceLeite'], art:'queijo' },
+    { id:'cafeteria', name:'Cafeteria do campo', cost:20000, needs:{ cafe:1,vacaLeite:1 }, recipes:['cafeQueijo'], art:'cafeQueijo' },
+    { id:'alambique', name:'Alambique artesanal', cost:22000, needs:{ cana:1,abelha:1 }, recipes:['cachacaPrem'], art:'cachacaPrem' }
+  ];
+  businesses.push(...[{"id": "beneficiadora", "name": "Beneficiadora de grãos", "cost": 19000, "needs": {"soja": 2, "arroz": 1}, "recipes": ["mixGraos"], "art": "soja", "artProduct": "soja"}, {"id": "molho", "name": "Fábrica de molhos", "cost": 18000, "needs": {"tomate": 2}, "recipes": ["molhoTomate"], "art": "tomate", "artProduct": "tomate"}, {"id": "sucos", "name": "Casa de sucos", "cost": 18000, "needs": {"laranja": 2}, "recipes": ["sucoNatural"], "art": "laranja", "artProduct": "laranja"}, {"id": "farinheira", "name": "Farinheira regional", "cost": 16500, "needs": {"mandioca": 2}, "recipes": ["farinhaTorra"], "art": "mandioca", "artProduct": "mandioca"}, {"id": "acougue", "name": "Açougue rural", "cost": 28000, "needs": {"boi": 2}, "recipes": ["corteBovino"], "art": "boi", "artProduct": "boi"}, {"id": "defumados", "name": "Defumaria artesanal", "cost": 23500, "needs": {"porco": 2}, "recipes": ["kitDefumado"], "art": "porco", "artProduct": "porco"}, {"id": "avicola", "name": "Empório avícola", "cost": 16000, "needs": {"frango": 2}, "recipes": ["kitFrango"], "art": "frango", "artProduct": "frango"}, {"id": "pescados", "name": "Peixaria do campo", "cost": 18000, "needs": {"tilapia": 2}, "recipes": ["filePeixe"], "art": "tilapia", "artProduct": "tilapia"}, {"id": "lanificio", "name": "Lanifício artesanal", "cost": 19000, "needs": {"ovelha": 2}, "recipes": ["fioLa"], "art": "ovelha", "artProduct": "ovelha"}, {"id": "caprinos", "name": "Queijaria caprina", "cost": 19000, "needs": {"cabra": 2}, "recipes": ["queijoCabra"], "art": "cabra", "artProduct": "cabra"}, {"id": "mel", "name": "Casa do mel", "cost": 16000, "needs": {"abelha": 2}, "recipes": ["melEspecial"], "art": "abelha", "artProduct": "abelha"}, {"id": "torrefacao", "name": "Torrefação de café", "cost": 21000, "needs": {"cafe": 2}, "recipes": ["cafeReserva"], "art": "cafe", "artProduct": "cafe"}]);
+  function businessStatus(p, b) {
+    const requirements = Object.entries(b.needs).map(([pid,qty])=>({pid,qty,have:matureC(p,pid)}));
+    return { owned:!!p.businesses?.[b.id], requirements, ready:requirements.every(r=>r.have>=r.qty) };
+  }
+  function checkBusinessSolvency(game,p){
+    const closed=[];
+    if(!game.commerceV2)return closed;
+    for(const b of businesses){const account=p.businesses?.[b.id];if(!account)continue;
+      const st=businessStatus(p,b);if(st.ready)continue;
+      const lostStock=b.recipes.reduce((n,id)=>n+(p.specials[id]||0),0);
+      const lostPending=(p.specialQueue||[]).filter(q=>b.recipes.includes(q.sid)).reduce((n,q)=>n+q.qty,0);
+      const balance=account.balance||0;
+      if (account.firstSale && !(p.businessFirstSales || []).includes(b.id)) (p.businessFirstSales ||= []).push(b.id);
+      delete p.businesses[b.id];
+      for(const sid of b.recipes){delete p.recipes[sid];delete p.specials[sid];}
+      p.specialQueue=(p.specialQueue||[]).filter(q=>!b.recipes.includes(q.sid));
+      game._pendingSpecialEvents=(game._pendingSpecialEvents||[]).filter(q=>q.seat!==p.id||!b.recipes.includes(q.sid));
+      const reason=st.requirements.filter(r=>r.have<r.qty).map(r=>`${products[r.pid].name}: ${r.have}/${r.qty} lotes maduros`);
+      (p.businessFailures||=[]).push({id:b.id,season:game.seasonNumber,round:game.round,balance,lostStock,lostPending,reason});
+      appendLog(game,`Falência: ${p.name} perdeu ${b.name} por falta de capacidade produtiva.`,'danger');
+      effectNotice(game,p,{source:'Administração rural',kind:'business',title:'Falência: '+b.name,scope:'Sua fazenda',tone:'negative',description:'O comércio perdeu a capacidade mínima e encerrou definitivamente esta operação.',details:[...reason,`Capital perdido: ${fmt(balance)}. Sem restituição da compra.`,`${lostStock} produtos prontos e ${lostPending} em preparo perdidos. Receitas canceladas.`],advice:'Recupere os lotes e adquira novamente o comércio e as receitas.'});closed.push(b.id);
+    }return closed;
+  }
+  function withdrawBusiness(game,id){const p=active(game),account=p?.businesses?.[id];if(!canAct(game)||!account)return fail('Comércio ou turno indisponível.');checkBusinessSolvency(game,p);if(!p.businesses[id])return fail('Comércio encerrado.');const amount=account.balance||0;if(!amount)return fail('Sem saldo comercial.');account.balance=0;p.cash+=amount;return ok({amount});}
+  function buyBusiness(game, id) {
+    const p=active(game), b=businesses.find(x=>x.id===id);
+    const recoveryBlock=recoveryGuard68(p);if(recoveryBlock)return recoveryBlock;
+    if (!b || !canAct(game)) return fail('Comércio inválido ou turno indisponível.');
+    const st=businessStatus(p,b);
+    if (st.owned) return fail('Você já possui este comércio.');
+    if (!st.ready) return fail('Desenvolva os lotes maduros exigidos.');
+    const frz=frozenCheck(p); if(frz) return frz;
+    const cost=p.discountNext?Math.round(b.cost*(1-p.discountNext)):b.cost;
+    if (p.cash<cost) return fail(`Faltam ${fmt(cost-p.cash)} para abrir o negócio.`);
+    applyExp(p,cost); recordShopPurchase(game,p,b.cost,cost);
+    (p.businesses ||= {})[id]={ openedSeason:game.seasonNumber, openedRound:game.round, firstSale:false, sold:0, revenue:0, balance:0 };
+    appendLog(game,`🏪 ${p.name} inaugurou ${b.name}!`,'success');
+    return ok({id,name:b.name,cost});
+  }
+  function specialSalePrice(game,p,sp) {
+    const b=businesses.find(x=>x.recipes.includes(sp.id)&&p.businesses?.[x.id]);
+    return Math.round(sp.price*(b && game.event?.id==='feira'?1.18:1)*market69SaleFactor(p));
+  }
+  function sellSpecial(game, sid) {
+    const p = active(game);
+    const sp = specialById(sid);
+    if (!sp) return fail('Produto especial desconhecido.');
+    if (!canAct(game)) return fail('Produza (role o dado) antes de vender.');
+    checkBusinessSolvency(game,p);
+    if (!hasEmp(p, 'vendedorLoja')) return fail('Contrate o 🏪 Serviço de Lojas (Vendedor de Loja) para vender Produtos Especiais.');
+    const qty = p.specials[sid] ?? 0;
+    if (!qty) return fail(`Nenhuma unidade de ${sp.name} pronta.`);
+    const business=businesses.find(b=>b.recipes.includes(sid)&&p.businesses?.[b.id]);
+    const income = applyRev(p, qty * specialSalePrice(game,p,sp));
+    const retained=business?Math.round(income*.20):0;
+    if(retained){p.cash-=retained;p.businesses[business.id].balance=(p.businesses[business.id].balance||0)+retained;}
+    const inaugurationPts=business&&!p.businesses[business.id].firstSale&&!(p.businessFirstSales||[]).includes(business.id)?5:0;
+    if(inaugurationPts)(p.businessFirstSales||=[]).push(business.id);
+    if (business) { const b=p.businesses[business.id]; b.firstSale=true; b.sold+=qty; b.revenue+=income; recordBusinessSale(game,p,business,qty,income); }
+    if(inaugurationPts)appendLog(game,`🏆 ${p.name}: primeira venda de ${business.name}!`,'success');
+    const pts = qty * PTS_SPECIAL;
+    p.specials[sid] = 0;
+    p.stats.specialSold += qty;
+    p.stats.specialPts += pts;
+    appendLog(game, `🏪 ${p.name} vendeu ${qty}× ${sp.icon} ${sp.name} por ${fmt(income)}.`, 'success');
+    settleLoans(game, p); // RN-046 d
+    return ok({ income, qty, pts, inaugurationPts, retained });
+  }
+
+  // ── RF-009 / RF-128 / RF-129: bot ───────────────────────────
+  /* RN-076 (v3.24.0): toda IA nasce com uma PERSONA — poupador, brigao, mercador ou colonizador —
+     gravada em p.ai; a persona pesa cofre, briga, timing de venda, expansão e empréstimos. */
+  const AI_PERSONAS = ['poupador', 'brigao', 'mercador', 'colonizador'];
+  function aiInit(p) { p.ai = { persona: AI_PERSONAS[(p.id ?? 0) % AI_PERSONAS.length], grudge: {}, loanTriedSeason: 0 }; }
+  /* RN-077: repertório de ironias caipiras por momento-chave. */
+  const AI_LINES = {
+    buyCard: ['Mais uma cartinha na manga... guardem o troco.', 'Uhum... essa aqui vai dar o que falar.', 'Carta boa é carta escondida, uai.'],
+    deposit: ['Troco no cofre, sono tranquilo.', 'Tirando o meu da reta, que o mundo é bravo.'],
+    loanAsk: ['Alguém aí faz um emprestim? Prometo pagar em queijo.', 'Tô duro feito cuscuz de ontem — banco, me segura!'],
+    sale: ['Caminhão carregado, bolso cheio! Chupa, seca!', 'Vendi tudo na alta — eu avisei, viu.', 'Din-din fresco na conta, meu povo!'],
+    leader: ['Podem aplaudir o novo patrão da região!', 'Alguém aí quer aulinha de fazenda?'],
+    oops: ['Vixe, fiz a conta errada — até os bão tropeça.', 'Errei a porteira dessa vez...'],
+    sabotage: (n) => [`Desculpa aí, ${n}... fazenda boa é a MINHA fazenda!`, `Ops, ${n}! Tropeçou na minha mangueira, foi?`, `Água mole em pedra dura, ${n}...`],
+    attacked: (n) => [`Anotado, ${n}. Quem ri por último ri melhor...`, `Pode bater, ${n} — galinha velha não esquece nem o milho nem a pisada!`, `${n}, isso volta em dobro. Aguarda.`],
+  };
+  function aiSay(game, p, text) { appendLog(game, `💬 ${p.name} (IA): "${text}"`, 'bot'); } // tom 'bot': a UI estiliza e estoura balão (RF-129 d)
+  function aiMaybe(game, p, lines, chance) { if (Math.random() < chance) aiSay(game, p, lines[Math.floor(Math.random() * lines.length)]); }
+  /** RN-076: líder entre os OUTROS — pontos de produção; desempate pelo caixa. */
+  function aiLeaderAmongOthers(game, me) {
+    let best = null;
+    for (const pl of game.players) {
+      if (me && pl.id === me.id) continue;
+      if (!best || liveScore(pl) > liveScore(best) || (liveScore(pl) === liveScore(best) && pl.cash > best.cash)) best = pl;
+    }
+    return best;
+  }
+  /** RN-076: vítima consciente — brigão persegue o desafeto; rancor acumulado fala alto; no resto, o líder. */
+  function aiVictim(game, bot) {
+    const gr = (bot.ai && bot.ai.grudge) || {};
+    let worst = 0, grudgeT = null;
+    for (const [id, n] of Object.entries(gr)) {
+      const pl = game.players[+id];
+      if (pl && n > worst) { worst = n; grudgeT = pl; }
+    }
+    const leader = aiLeaderAmongOthers(game, bot);
+    if (bot.ai && bot.ai.persona === 'brigao' && grudgeT) return grudgeT;
+    if (grudgeT && worst >= 3 && (!bot.ai || bot.ai.persona !== 'poupador')) return grudgeT;
+    return leader;
+  }
+  /** RN-076/RN-077: IA atacada acumula rancor contra o autor e pode prometer revanche. */
+  function aiNoteAttack(game, victim, attacker) {
+    if (!victim || !victim.ai || victim.id === attacker.id) return;
+    victim.ai.grudge[attacker.id] = (victim.ai.grudge[attacker.id] || 0) + 2;
+    aiMaybe(game, victim, AI_LINES.attacked(attacker.name), 0.85);
+  }
+  /** RN-076: expanão aponta pontos vivos + estrela da estação + clima amigável. */
+  function aiProductScore(game, pid) {
+    const prod = products[pid];
+    return prod.alivePoints + (isStar(game, pid) ? 4 : 0) + ((prod.climate[game.climate] ?? 1) >= 1 ? 2 : 0);
+  }
+  /** Turno completo de um bot pela API pública (RN-010): rola + gerencia (RF-128 partiu as metades). */
+  function botTurn(game) {
+    const bot = active(game);
+    if (!bot || game.gameOver || game.rulesOpen) return; // pausa de regras congela até a IA (RF-029)
+    if (!game.hasRolled) rollDice(game);
+    return botManage(game);
+  }
+  /** RF-128 (v3.24.0): metade 1 — só a rolagem (a UI local anima o dado e assenta na face devolvida). */
+  function botRoll(game) {
+    const bot = active(game);
+    if (!bot || game.gameOver || game.rulesOpen) return undefined;
+    if (!game.hasRolled) { const r = rollDice(game); if (!r.ok) return r; }
+    return ok({ roll: game.lastRoll });
+  }
+  /** Reserva conservadora para bots: despesas observadas + margem, sem usar recursos de outros jogadores. */
+  function aiCashReserve(p) {
+    const u=p.lastTurnReport?.upkeep;
+    const previous=u ? ['fixed','feed','meals','loan'].reduce((n,k)=>n+Math.max(0,u[k]||0),0) : 0;
+    const salary=p.employees.reduce((n,id)=>n+(employees[id]?.salary||0),0);
+    const w=needWater(p), e=needEnergy(p), f=needFeed(p);
+    const fixed=salary+eqOwned(p).reduce((n,[id,lv])=>n+(equipment[id]?.monthly||0)*lv,0)+productIds.reduce((n,id)=>n+(products[id].vet||0)*(p.productions[id]||0),0);
+    const estimated=fixed+w*35+Math.max(0,w-(p.inventory.agua||0))*95+e*42+Math.max(0,e-(p.inventory.energia||0))*120+Math.max(0,f-(p.inventory.racao||0))*EMERGENCY_FEED_COST+p.employees.reduce((n,id)=>n+(employees[id]?.hunger||0)*MEAL_COST,0)+bankInstallment(p.bank?.loan);
+    return Math.max(36000, previous+12000, salary*2+20000, Math.ceil(estimated)+12000);
+  }
+  // P65: use the bot's own savings to cover real commitments. Human accounts remain voluntary.
+  function aiTaxBuffer65(game, p) {
+    const debt=p.tax?.debt||0,currentDebt=p.tax?.currentDebt||0;
+    const interest=Math.ceil(Math.max(0,debt-currentDebt)*.01);
+    const expected=Math.max(0,fiscalProfit(p,true)-forecastUpkeep(p));

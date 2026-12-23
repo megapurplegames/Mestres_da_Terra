@@ -1,0 +1,500 @@
+const profileAvatarRef = () => (profile.avatar ? { avatar: profile.avatar, name: profile.name } : { name: profile.name });
+function renderMenuChip() {
+  const chip = $('menu-profile-chip'); if (!chip) return;
+  const g = profile.gender === 'f' ? giIcon('user-f') + ' Mulher' : profile.gender === 'm' ? giIcon('user') + ' Homem' : '';
+  chip.innerHTML = `${avatarHTML(profileAvatarRef(), 'av-sm')} <span>Jogando como <strong style="color:var(--gold-light)">${esc(profile.name)}</strong>${g ? ` · ${g}` : ''}</span>`;
+}
+function onMenuProfile() {
+  sfx('click');
+  renderProfile(true);
+  $('profile-screen').classList.add('active');
+  syncVoltar();
+}
+function renderProfile(full) {
+  if (full) { const inp = $('profile-name'); if (inp) inp.value = profile.name; }
+  const cur = $('avatar-current');
+  if (cur) {
+    cur.innerHTML = profile.avatar
+      ? (profile.avatar.startsWith('data:image/') ? `<img src="${esc(profile.avatar)}" alt="seu avatar"/>` : presetAvatarContent(profile.avatar,"seu avatar"))
+      : giIcon('user', 'width:62px;height:62px');
+  }
+  const grid = $('avatar-grid');
+  if (grid && MdT.defaultAvatars) {
+    grid.innerHTML = MdT.defaultAvatars.map(a =>
+      `<button class="avatar-pick${profile.avatar === a.id ? ' sel' : ''}" title="${esc(a.label)} (${a.gender === 'f' ? 'mulher' : 'homem'})" onclick="onAvatarPick('${a.id}')">${presetAvatarContent(a.id,a.label)}</button>`
+    ).join('');
+  }
+  const gm = $('gender-m'), gf = $('gender-f');
+  if (gm) gm.classList.toggle('sel', profile.gender === 'm');
+  if (gf) gf.classList.toggle('sel', profile.gender === 'f');
+}
+function onProfileName(v) { profile.name = (v || '').slice(0, 24) || 'Fazendeiro'; profileSave(); }
+function onProfileGender(g) {
+  profile.gender = g === 'f' ? 'f' : 'm';
+  // coerência: avatar padrão do gênero oposto vira o primeiro do gênero escolhido
+  const def = MdT.defaultAvatars.find(a => a.id === profile.avatar);
+  if (def && def.gender !== profile.gender) {
+    const swap = MdT.defaultAvatars.find(a => a.gender === profile.gender);
+    if (swap) profile.avatar = swap.id;
+  }
+  profileSave(); renderProfile(); sfx('click');
+}
+function onAvatarPick(id) {
+  profile.avatar = id;
+  const def = MdT.defaultAvatars.find(a => a.id === id);
+  if (def) profile.gender = def.gender; // escolher avatar padrão também marca homem/mulher
+  profileSave(); renderProfile(); sfx('good');
+}
+function onAvatarClear() { profile.avatar = null; profileSave(); renderProfile(); sfx('click'); }
+function onAvatarFile(input) {
+  const f = input && input.files && input.files[0];
+  if (!f) return;
+  if (f.size > 4 * 1024 * 1024) { showToast('Avatar', 'Imagem muito grande (máx. 4 MB).', 'warning'); input.value = ''; return; }
+  const done = (url) => { profile.avatar = url; profileSave(); renderProfile(); sfx('good'); };
+  try {
+    const rd = new FileReader();
+    rd.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const cv = document.createElement('canvas');
+          const scale = Math.min(1, 160 / Math.max(img.width, img.height)); // RF-047: ≤160 px JPEG
+          cv.width = Math.max(1, Math.round(img.width * scale));
+          cv.height = Math.max(1, Math.round(img.height * scale));
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          done(cv.toDataURL('image/jpeg', 0.82));
+        } catch (e) { done(String(rd.result)); } // sem canvas → usa o original
+      };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+  } catch (e) { showToast('Avatar', 'Não foi possível ler a imagem.', 'danger'); }
+  input.value = '';
+}
+function onProfileBack() {
+  profile.name = (($('profile-name') || {}).value || profile.name).trim().slice(0, 24) || 'Fazendeiro';
+  profileSave();
+  $('profile-screen').classList.remove('active');
+  lobby.name = profile.name; seats[0].name = profile.name;
+  const pn = $('player-name-input'); if (pn) pn.value = profile.name;
+  renderMenuChip(); renderLobbySeats(); syncVoltar(); sfx('click');
+}
+
+/* ═══ BOTÃO VOLTAR GLOBAL (RF-048) ═══ */
+function syncVoltar() {
+  const b = $('btn-voltar'); if (!b || !b.classList) return;
+  const inMenu = $('menu-screen') && $('menu-screen').classList.contains('active');
+  const inProf = $('profile-screen') && $('profile-screen').classList.contains('active');
+  const inGame = $('game-screen') && $('game-screen').classList.contains('active');
+  // RF-077 e: durante a partida não há Voltar no canto — a saída é por ⚙️ Opções → "Sair da partida"
+  b.classList.toggle('show', !inMenu && !inProf && !inGame);
+}
+function onVoltar() {
+  sfx('click');
+  if ($('profile-screen').classList.contains('active')) { onProfileBack(); return; }
+  if ($('game-screen') && $('game-screen').classList.contains('active')) { onQuitAsk(); return; }
+  if (Net.enabled) {Net.leave();setLobbyMode('online');return;} // sala > seleção de sala
+  showMenuScreen();
+}
+
+/* ═══ SOM DE ABERTURA (RF-051): galo OU vaca, uma vez por partida ═══ */
+let _startSoundDone = false;
+function startMatchSound() {
+  if (_startSoundDone) return;
+  _startSoundDone = true;
+  sfx(Math.random() < 0.5 ? 'galo' : 'vaca');
+}
+
+function newSeats() {
+  return Array.from({ length: 8 }, (_, i) => ({
+    id: i,
+    joined: i === 0,
+    name: i === 0 ? lobby.name : '',
+  }));
+}
+let seats = newSeats();
+/* RF-087 (v3.9.0): chat em abas — ALL (todos) + conversa PRIVADA por jogador (RN-040),
+   com balãozinho vermelho de não lidas no gatilho e em cada aba (RN-041). */
+let chatTab = 'all';           // 'all' | índice do assento
+const chatRead = { all: 0 };   // ts da última leitura por aba
+let chatLastHeard = 0;         // ts da última mensagem alheia já "ouvida" (sfx)
+function resetChatSession(){onStickerPicker(false);for(const key of Object.keys(chatRead))delete chatRead[key];chatRead.all=0;chatTab='all';chatLastHeard=0;const search=$('mdt-chat-query'),input=$('chat-input'),list=$('chat-list');if(search)search.value='';if(input)input.value='';if(list){list.innerHTML='';list._mdtChatHTML=null;list._mdtChatView=null;}const pop=$('chat-pop');if(pop){pop.innerHTML='';pop.classList.remove('show');}clearTimeout(_chatPopTimer);_chatPopTimer=null;_chatPopTab='all';}
+/** Jogadores HUMANOS da sala, exceto eu (viram abas de conversa privada). */
+function chatPlayers() {
+  if (!Net.enabled || !game) return [];
+  return game.players.filter(p => p && p.role === 'human' && p.id !== Net.seat)
+    .map(p => ({ seat: p.id, name: p.name }));
+}
+function dmWith(m, seat) { return m.to != null && ((m.seat === Net.seat && m.to === seat) || (m.seat === seat && m.to === Net.seat)); }
+function chatMsgsFor(tab) {
+  const msgs = Net.lastChat || [];
+  return tab === 'all' ? msgs.filter(m => m.to == null) : msgs.filter(m => dmWith(m, tab));
+}
+function chatUnreadFor(tab) {
+  const since = chatRead[tab] || 0;
+  return chatMsgsFor(tab).filter(m => (m.ts || 0) > since && m.seat !== Net.seat).length;
+}
+function chatUnreadTotal() {
+  return chatUnreadFor('all') + chatPlayers().reduce((n, pl) => n + chatUnreadFor(pl.seat), 0);
+}
+function markChatRead(tab) {
+  const mx = chatMsgsFor(tab).reduce((a, m) => Math.max(a, m.ts || 0), 0);
+  chatRead[tab] = mx || Date.now();
+}
+/** Balãozinho vermelho do gatilho (pontinha voltada ao botão) — total de não lidas. */
+function syncChatBadge() {
+  const badge = $('mdt62-chat-badge');
+  const n = chatUnreadTotal();
+  if(badge){badge.textContent=n>99?'99+':String(n);badge.hidden=n<=0;}
+  $('mdt62-chat-fab')?.setAttribute('aria-label',n?'Abrir chat — '+n+' mensagens não lidas':'Abrir chat');
+}
+function renderChatTabs() {
+  const tabs = $('chat-tabs'); if (!tabs) return;
+  const uAll = chatUnreadFor('all');
+  // RF-135 a/RN-083 (v3.24.0): jogadores viram CARDS (foto + nome); ALL primeiro liga o modo todos
+  const btnAll = `<button class="chat-tab${chatTab === 'all' ? ' active' : ''}" onclick="onChatTab('all')" title="Falar com todos — jogadores e IAs">${giIcon('globe')} <b>Todos</b>${uAll ? ` <span class="ct-tab-badge">${uAll}</span>` : ''}</button>`;
+  tabs.innerHTML = btnAll + chatPlayers().map(pl => {
+    const u = chatUnreadFor(pl.seat);
+    return `<button class="chat-tab${chatTab === pl.seat ? ' active' : ''}" onclick="onChatTab(${pl.seat})" title="Conversa privada com ${esc(pl.name)}">${avatarHTML(pl, 'av-sm')} <span class="ct-name">${esc(pl.name)}</span>${u ? ` <span class="ct-tab-badge">${u}</span>` : ''}</button>`;
+  }).join('');
+}
+function onChatTab(key) {
+  chatTab = key === 'all' ? 'all' : Number(key);
+  const search=$('mdt-chat-query');if(search)search.value='';
+  markChatRead(chatTab); // RN-041: abrir a aba zera o balãozinho dela
+  renderChat();
+  sfx('click');
+}
+/** RF-034: painel de chat — online conversa; local fica desabilitado com dica. */
+const CHAT_EMOJIS = ['🌽', '🐔', '🥚', '🐷', '🐄', '🐴', '🐑', '🚜', '🌾', '🍅', '🥛', '☕', '🍯', '🧀', '😂', '😅', '😉', '😡', '👍', '🏆', '💰', '⭐', '🎉']; // RF-135 c (RN-083): emojis da fazenda
+const UI24_STICKERS = [
+ ['galinha-feliz','Galinha feliz','emotes'],['vaca-rindo','Vaca gargalhando','emotes'],['fazendeiro-orgulhoso','Fazendeiro orgulhoso','emotes'],['porco-surpreso','Porco surpreso','emotes'],['bode-bravo','Bode bravo','emotes'],['ovelha-sonolenta','Ovelha sonolenta','emotes'],['tomate-chorando','Tomate chorando','reacoes'],['milho-festejando','Milho comemorando','reacoes'],['cafe-joinha','Café joinha','reacoes'],['abelha-torcedora','Abelha torcedora','reacoes'],['laranja-preocupada','Laranja preocupada','reacoes'],['cesta-coracao','Cesta do coração','reacoes'],['saci-arteiro','Saci arteiro','emotes'],['gg','Boa partida!','acoes'],['boa-colheita','Boa colheita!','acoes'],['socorro','Socorro!','acoes'],['vamos','Vamos!','acoes'],['trator-amigavel','Trator amigável','acoes'],['fazendeiro-joinha','Fazendeiro joinha','reacoes'],['fazendeiro-rindo','Fazendeiro rindo','reacoes'],['fazendeiro-coracao','Fazendeiro coração','reacoes'],['fazendeiro-festa','Fazendeiro festejando','acoes'],['fazendeiro-duvida','Fazendeiro em dúvida','emotes'],['fazendeiro-preocupado','Fazendeiro preocupado','emotes']
+];
+function art36(id){return typeof window!=='undefined'&&window.MDT_UI36?.[id]||null;}
+const ui24Art = id => (typeof window!=='undefined'&&window.MDT_UI24&&Object.hasOwn(window.MDT_UI24,id))?window.MDT_UI24[id]:null;
+const stickerMeta = id => UI24_STICKERS.find(x=>x[0]===id);
+function chatTextHTML(text) {
+ return String(text??'').split(/(:mdt-[a-z0-9-]+:)/g).map(part=>{
+  const m=/^:mdt-([a-z0-9-]+):$/.exec(part),meta=m&&stickerMeta(m[1]),url=meta&&ui24Art('sticker-'+meta[0]);
+  return url?`<img class="mdt-chat-sticker" src="${url}" alt="${esc(meta[1])}" title="${esc(meta[1])}"/>`:giReplace(esc(part));
+ }).join('');
+}
+function chatSearchText(text){return String(text??'').replace(/:mdt-([a-z0-9-]+):/g,(m,id)=>stickerMeta(id)?.[1]||m);}
+let ui24PickerTab='emotes';
+function onStickerPicker(force){
+ const el=$('mdt-sticker-picker'),btn=$('mdt-sticker-trigger');if(!el||!btn)return;
+ const open=force==null?el.hidden:!!force;el.hidden=!open;btn.setAttribute?.('aria-expanded',String(open));
+ if(open)renderStickerPicker();
+}
+function onStickerTab(tab){if(['emotes','acoes','reacoes','fazenda'].includes(tab)){ui24PickerTab=tab;renderStickerPicker();}}
+function renderStickerPicker(){const el=$('mdt-sticker-picker');if(!el)return;
+ const tabs=[['emotes','Emotes'],['acoes','Ações'],['reacoes','Reações'],['fazenda','Fazenda']];
+ el.innerHTML=`<div class="mdt-sticker-tabs">${tabs.map(([id,name])=>`<button type="button" class="${id===ui24PickerTab?'selected':''}" onclick="onStickerTab('${id}')">${name}</button>`).join('')}<button class="mdt-picker-close" onclick="onStickerPicker(false)" aria-label="Fechar figurinhas">×</button></div><div class="mdt-sticker-grid">${ui24PickerTab==='fazenda'?CHAT_EMOJIS.map(e=>`<button class="chat-emoji" onclick="onChatEmoji('${e}');onStickerPicker(false)" title="Inserir imagem">${giReplace(e)}</button>`).join(''):UI24_STICKERS.filter(x=>x[2]===ui24PickerTab).map(([id,name])=>`<button title="${esc(name)}" aria-label="${esc(name)}" onclick="onSelectSticker('${id}')"><img src="${ui24Art('sticker-'+id)}" alt="${esc(name)}"/><small>${esc(name)}</small></button>`).join('')}</div>`;
+}
+function onSelectSticker(id){const inp=$('chat-input');if(!stickerMeta(id)||!inp||inp.disabled)return;const token=':mdt-'+id+':';if((inp.value+token).length>160){showToast('Chat','Mensagem cheia.','warning');return;}inp.value+=token;onStickerPicker(false);inp.focus?.();sfx('click');}
+function renderChat() {
+  const list = $('chat-list'); if (!list) return;
+  const emoRow = $('chat-emojis'); // RF-135 c: fileira montada uma vez só
+  if (emoRow && emoRow.dataset && !emoRow.dataset.filled) {
+    emoRow.dataset.filled = '1';
+    emoRow.innerHTML = CHAT_EMOJIS.map(e => `<button class="chat-emoji" onclick="onChatEmoji('${e}')" title="Inserir">${giReplace(e)}</button>`).join('');
+  }
+  const input = $('chat-input'), btn = $('btn-chat-send'),search=$('mdt-chat-query'),count=$('mdt-chat-count');
+  if(search)search.disabled=!Net.enabled;
+  renderChatTabs();
+  if (!Net.enabled) {
+    list.innerHTML = giReplace('<div class="chat-msg cm-sys">💬 O chat fica disponível em salas online. Crie ou entre numa sala para conversar com os amigos!</div>');
+    if (input) { input.disabled = true; input.placeholder = 'Disponível online'; }
+    if (btn) btn.disabled = true;
+    const pickerBtn=$('mdt-sticker-trigger');if(pickerBtn)pickerBtn.disabled=true;onStickerPicker(false);
+    if(count)count.textContent='Offline';
+    syncChatBadge();
+    return;
+  }
+  if (btn) btn.disabled = false;
+  const pickerBtn=$('mdt-sticker-trigger');if(pickerBtn)pickerBtn.disabled=false;
+  // alvo da aba saiu da sala → volta ao ALL (RF-087 e)
+  let tgt = chatTab === 'all' ? null : chatPlayers().find(p => p.seat === chatTab);
+  if (chatTab !== 'all' && !tgt) { chatTab = 'all'; tgt = null; renderChatTabs(); }
+  if (input) { input.disabled = false; input.placeholder = chatTab === 'all' ? 'Para todos…' : `Privado para ${tgt.name}…`; }
+  const msgs = chatMsgsFor(chatTab),query=historyNormalize((search?.value||'').trim());
+  const filtered=query?msgs.filter(m=>historyNormalize(m.name+' '+chatSearchText(m.text)).includes(query)):msgs;
+  if(count)count.textContent=`${filtered.length}/${msgs.length} mensagens`;
+  const nameOf = (seat) => (game?.players?.[seat]?.name) || `Assento ${seat + 1}`;
+  const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<35,oldTop=list.scrollTop;
+  const html=filtered.length ? filtered.map(m => {
+    const mine = m.seat === Net.seat;
+    const dm = m.to != null;
+    const stamp=Number.isFinite(m.ts)?new Date(m.ts):null;
+    const hour=stamp&&!isNaN(stamp)?stamp.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+    const player=game?.players?.[m.seat];
+    return `<div class="chat-msg ${mine ? 'cm-mine' : 'cm-other'}${dm ? ' cm-dm' : ''}">${dm ? `<span class="cm-priv">${mine ? giReplace(`🔒 para ${esc(nameOf(m.to))}`) : giReplace('🔒 privado')}</span>` : ''}<div class="cm-head">${avatarHTML(player,'av-sm')}<span class="cm-name">${giReplace(esc(m.name))}</span><time>${esc(hour)}</time></div><div class="cm-body">${String(m.text).includes(':mdt-')?chatTextHTML(m.text):giReplace(esc(m.text))}</div></div>`;
+  }).join('') : `<div class="chat-msg cm-sys">${query?'Nenhuma mensagem corresponde à pesquisa.':chatTab === 'all' ? giReplace('Nenhuma mensagem ainda — puxe assunto! 🌽') : giReplace('Nenhuma mensagem privada ainda — diga olá! 🔒')}</div>`;
+  // Evita recriar a lista em cada snapshot ou forçar rolagem enquanto se lê.
+  const viewKey=String(chatTab)+'|'+query;
+  if(list._mdtChatHTML!==html||list._mdtChatView!==viewKey){const changed=list._mdtChatView!==viewKey;list.innerHTML=html;list._mdtChatHTML=html;list._mdtChatView=viewKey;list.scrollTop=changed||atBottom?list.scrollHeight:oldTop;}
+  // chegada de mensagem alheia → blip discreto (sem tocar na 1ª montagem)
+  const newest = (Net.lastChat || []).reduce((mx, m) => (m.seat !== Net.seat ? Math.max(mx, m.ts || 0) : mx), 0);
+  if (chatLastHeard === 0) chatLastHeard = newest || 1;
+  else if (newest > chatLastHeard) {
+    const heardBefore = chatLastHeard;
+    chatLastHeard = newest; sfx('tick');
+    // RF-135 b/RN-083 (v3.24.0): mensagem para mim com a janela fechada → balãozinho com o nome de quem mandou
+    if (!chatOpen && Net.enabled && Array.isArray(Net.lastChat)) {
+      const fresh = Net.lastChat.filter(m => (m.ts || 0) > heardBefore && m.seat !== Net.seat && (m.to == null || m.to === Net.seat));
+      const lastMsg = fresh[fresh.length - 1];
+      if (lastMsg) chatPop(lastMsg.name, lastMsg.text, lastMsg.to != null ? lastMsg.seat : 'all', lastMsg.to != null);
+    }
+  }
+  if (chatOpen) markChatRead(chatTab); // RN-041: aba ativa aberta não acumula marcador
+  syncChatBadge();
+}
+/* RF-135 b/d (v3.24.0): balãozinho de recado na lateral (nome + trecho; clique abre na conversa) */
+let _chatPopTimer = null, _chatPopTab = 'all';
+function chatPop(name, text, tab, priv, icon) {
+  const pop = $('chat-pop'); if (!pop) return;
+  _chatPopTab = tab;
+  pop.innerHTML = `<div class="cp-name">${priv ? giIcon('lock') + ' ' : ''}${icon ? giIcon(icon) + ' ' : ''}${giReplace(esc(name))}</div><div class="cp-text">${giReplace(esc(chatSearchText(text).slice(0, 90)))}</div>`;
+  pop.classList.add('show');
+  clearTimeout(_chatPopTimer);
+  _chatPopTimer = setTimeout(() => { _chatPopTimer = null; pop.classList.remove('show'); }, 6500);
+  if (_chatPopTimer && _chatPopTimer.unref) _chatPopTimer.unref(); // RN-075 b: cosmético não segura processo
+}
+function onChatPopOpen() {
+  const pop = $('chat-pop'); if (pop) pop.classList.remove('show');
+  if (_chatPopTab == null) return; // recado da IA: o clique só dispensa
+  onToggleChat(true);
+  onChatTab(_chatPopTab);
+}
+/** RF-135 c (RN-083): tocar num emoji da fazenda insere no fim do campo. */
+function onChatEmoji(e) {
+  const inp = $('chat-input'); if (!inp || inp.disabled) return;
+  inp.value = `${inp.value || ''}${e}`.slice(0, 160);
+  try { inp.focus(); } catch (err) {}
+  sfx('click');
+}
+/** RF-129 d (RN-077): a voz da IA sai no mesmo balãozinho, marcada como rádio da fazenda. */
+function botVoicePop(name, text) { chatPop(name, text, null, false, 'radio'); } // rev. v3.25.0/RF-137: rádio é sprite, não emoji
+
+/* RF-075: chat flutuante — balão abre; clique fora recolhe para a direita */
+let chatOpen = false;
+function onToggleChat(force) {
+  if(force===true||force==null&&!chatOpen)closeGameMenu();
+  chatOpen = force != null ? !!force : !chatOpen;
+  if(!chatOpen)onStickerPicker(false);
+  const p = $('chat-panel');
+  if (p && p.style) { p.style.left = ''; p.style.top = ''; p.style.position = ''; p.style.zIndex = ''; } // rev. v3.38.0/RF-178 (RN-120; T-BUG-28): saneia estilos inline residuais — nada tira o chat da âncora do topo // rev. v3.42.0/RF-187 (RN-129; T-BUG-32): o saneamento só vale com a folha sã — a cascata era a culpada real; escudo #chat-panel{position:fixed !important} no index.html
+  const chatTitle=p?.querySelector?.('.chat-title');if(chatTitle&&art36('chat-banner'))chatTitle.style.backgroundImage=`url('${art36('chat-banner')}')`;
+  if (p && p.classList) p.classList.toggle('open', chatOpen);
+  $('mdt62-chat-fab')?.setAttribute('aria-expanded',String(chatOpen));
+  if(chatOpen&&p?.style){const r=(document.querySelector?.('#profile65-pinned:not([hidden])')||document.querySelector?.('.mdt-compact-header'))?.getBoundingClientRect?.();if(r)p.style.setProperty?.('--mdt-chat-top',Math.max(12,Math.round(r.bottom+8))+'px');}
+  const scrim = $('chat-scrim'); if (scrim && scrim.classList) scrim.classList.toggle('show', chatOpen); // RF-092/RN-044: fundo esmaecido
+  renderTimer(); // RF-130: chat aberto esconde o relógio
+  if (chatOpen) {
+    chatTab = 'all'; // RF-087 b: ao abrir, cai sempre no ALL (para todos)
+    const search=$('mdt-chat-query');if(search)search.value='';
+    renderChat();
+    const inp = $('chat-input'); if (inp && inp.focus) try { inp.focus(); } catch (e) {}
+  }
+  sfx('click');
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('click', (e) => {
+    if (!chatOpen || !e || !e.target || !e.target.closest) return;
+    if(typeof window!=='undefined'&&window.innerWidth>=1200)return;
+    const path=e.composedPath?.()||[];if (!path.some(el=>el?.id==='chat-panel'||el?.id==='mdt62-chat-fab')&&!e.target.closest('#chat-panel') && !e.target.closest('#mdt62-chat-fab')) onToggleChat(false);
+  });
+}
+async function onChatSend() {
+  const input = $('chat-input'); if (!input) return;
+  const text = (input.value || '').trim();
+  if (!text) return;
+  if (!Net.enabled) { showToast('💬 Chat', 'O chat funciona em salas online.', 'warning'); return; }
+  onStickerPicker(false);
+  const to = chatTab === 'all' ? null : chatTab; // RN-040: alvo da conversa privada
+  input.value = '';
+  const res = await Net.act('chat', to == null ? [text] : [text, to]); // o snapshot devolvido já re-renderiza
+  if (res && res.ok === false) { input.value = text; showToast('💬 Chat', res.reason || 'Não foi possível enviar.', 'danger'); }
+}
+
+function renderLobbySeats() {
+  const roster=[...seats.filter(s=>s.joined),...seats.filter(s=>!s.joined)];
+  $('lobby-seats').innerHTML = giReplace(roster.map((s, i) => `
+    <div class="seat-card${s.joined ? ' occ' : ''}">
+      <div style="font-size:calc(10px * var(--mdt-text-scale));letter-spacing:1px;text-transform:uppercase;color:${s.joined ? 'var(--green-l)' : 'var(--cream-muted)'}">Assento ${i + 1}</div>
+      <div style="font-size:calc(14px * var(--mdt-text-scale));margin-top:3px">${s.joined ? (i===0?avatarHTML(profileAvatarRef(),'av-md'):giIcon('user')) : (iaAv(MdT.iaIcons[i % 8], 56) || giIcon('bot'))}</div>
+      <div style="font-size:calc(12px * var(--mdt-text-scale));font-weight:700;color:var(--cream)">${s.joined ? esc(s.name) : esc(MdT.iaNames[i % 8])}</div>
+      <div style="font-size:calc(10px * var(--mdt-text-scale));color:${s.joined ? 'var(--green-l)' : 'var(--blue)'};margin-top:2px">${s.joined ? (i === 0 ? 'HOST' : 'HUMANO') : 'IA'}</div>
+      ${s.joined && i > 0 ? `<button class="seat-remove" onclick="onRemoveGuest(${s.id})" title="Remover">✕</button>` : ''}
+    </div>`).join(''));
+  onCfgChange(); // RF-022: normaliza os campos da sala
+  updateCardBgPreview(); // RF-023
+}
+function onNameInput(v) {
+  lobby.name = v;
+  seats[0].name = v || 'Fazendeiro';
+  renderLobbySeats();
+}
+function onSeasonsChange(v) { lobby.totalSeasons = Math.min(3, Math.max(1, +v || 1)); }
+function onAddGuest() {
+  const seat = seats.find(s => !s.joined);
+  if (!seat) { showToast('Sala cheia', 'Máximo de 8 jogadores.', 'warning'); return; }
+  seat.joined = true;
+  seat.name = `Jogador ${seat.id + 1}`;
+  renderLobbySeats();
+  sfx('buy');
+}
+function onRemoveGuest(i) {
+  if (i <= 0 || i >= seats.length) return;
+  seats[i].joined = false; seats[i].name = '';
+  renderLobbySeats();
+  sfx('click');
+}
+/** Gate de atualização: jogo não inicia enquanto atualiza (RF-020 c). */
+function updateGatePassed() {
+  if (UpdateClient.blocked) {
+    UpdateClient.show();
+    sfx('bad');
+    return false;
+  }
+  return true;
+}
+const navBtnHTML = (ic, tx) => `<span class="nv-ic">${ic}</span><span class="nv-tx">${tx}</span>`; // RF-077 c
+const soundBtnHTML = () => navBtnHTML(soundOn ? giIcon('speaker') : giIcon('speaker-off'), soundOn ? 'Som' : 'Mudo');
+const musicBtnHTML = () => navBtnHTML(musicOn ? giIcon('music') : giIcon('music-off'), musicOn ? 'Música' : 'Off');
+// F07.8.6: diálogo nativo mantém foco/teclado e impede cliques na mesa atrás.
+function syncGameMenuUnread(){
+  const badge=$('mdt-menu-unread'),edge=$('mdt-menu-edge');if(!badge||!edge)return;
+  const bank=$('bank-badge');
+  const count=bank?.style.display==='flex'?(parseInt(bank.textContent,10)||0):0;
+  badge.hidden=!count;badge.textContent=count>99?'99+':String(count);
+  edge.setAttribute('aria-label',count?'Abrir menu da partida — pedidos bancários':'Abrir menu da partida');
+}
+function syncGameMenuState(){
+  const dlg=$('mdt-game-menu');$('mdt-menu-edge')?.setAttribute('aria-expanded',dlg?.open?'true':'false');
+}
+function closeGameMenu(){
+  const dlg=$('mdt-game-menu');if(!dlg?.open)return false;
+  dlg.close();syncGameMenuState();return true;
+}
+function openGameMenu(){
+  const dlg=$('mdt-game-menu');if(!game||game.gameOver||!$('game-screen')?.classList.contains('active')||currentModal||!dlg||dlg.open||!dlg.showModal)return;
+  if(!$('mdt-effect-overlay')?.hidden||$('season-overlay')?.classList.contains('open')||$('gameover-overlay')?.classList.contains('open'))return;
+  dlg.showModal();syncGameMenuState();syncGameMenuUnread();
+}
+function onGameMenuBackdrop(e){
+  const dlg=$('mdt-game-menu');if(e.target!==dlg)return;
+  const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeGameMenu();
+}
+function switchToGameScreen() {
+  $('lobby-screen').classList.remove('active');
+  $('game-screen').classList.add('active');
+  const b = $('nav-sound'); if (b) b.innerHTML = soundBtnHTML();
+  const bm2 = $('nav-music'); if (bm2) bm2.innerHTML = musicBtnHTML();
+  const ht = $('hand-trigger'); if (ht) ht.classList.add('show'); // RF-052
+  const ft = $('farmers-trigger'); if (ft) ft.classList.add('show'); // RF-121/RN-070: gatilhos só na partida
+  const bt2 = $('bank-trigger'); if (bt2) bt2.classList.add('show'); // RF-121/RN-070
+  onToggleChat(false); // chat começa recolhido à direita
+  syncVoltar();
+}
+function onStartGame() {
+  if (!updateGatePassed()) return;
+  // RF-125/RN-072 (v3.23.0): a tela de carregamento abre com o clique e a partida nasce SÓ quando a barra termina (sem splash carregada, parte direto)
+  if (typeof window !== 'undefined' && window.mdtStartLoading) { window.mdtStartLoading(_doStartGame); return; }
+  _doStartGame();
+}
+function _doStartGame() {
+  turn58Reset();
+  season56Clear();
+  lobby.name = ($('player-name-input').value || 'Fazendeiro').trim() || 'Fazendeiro';
+  seats[0].name = lobby.name; // garante sincronia mesmo sem oninput
+  lobby.totalSeasons = Math.min(20, Math.max(1, +$('seasons-select').value || 1));
+  onCfgChange(); // lê tempo de rodada + bônus do dado (RF-022)
+  const cfg = {
+    totalSeasons: lobby.totalSeasons,
+    localMission69: true,
+    roundSeconds: roomCfg.roundSeconds,
+    diceBonus: roomCfg.diceBonus,
+    seats: seats.filter(s => s.joined).map(s => ({ name: s.name || 'Fazendeiro', role: 'human' })),
+  };
+  game = MdT.createGame({...cfg,localRecovery68:true});
+  _evKey = ''; _evWhiteUntil = 0; _botLogLastId = null; // RF-129/RF-131: nova partida, carimbos zerados
+  game.localMarket69=true;
+  if (profile.avatar && game.players[0]) { game.players[0].avatar = profile.avatar; game.players[0].gender = profile.gender; } // RF-047 local
+  tutTreatShown = false; lastTurnKey = null; // RF-042/RF-032: nova partida, tutorial e relógio zerados
+  selectedProduct = 'soja';
+  currentShopTab = 'producao'; shopQuery=''; shopKind='all'; shopPage=0; shopCommerceCat='';
+  paused = false; rolling = false;
+  _startSoundDone = false; startMatchSound(); // RF-051: galo ou vaca, 1×
+  switchToGameScreen();
+  render();
+  pump();
+}
+
+/* ── SALA ONLINE: criar / entrar / iniciar / sair (RF-020 b) ── */
+function enterOnlineGame() {
+  turn58Reset();
+  lobby.name = (profile.name || 'Fazendeiro').trim() || 'Fazendeiro';
+  tutTreatShown = false; lastTurnKey = null;
+  selectedProduct = 'soja';
+  currentShopTab = 'producao'; shopQuery=''; shopKind='all'; shopPage=0; shopCommerceCat='';
+  paused = false; rolling = false;
+  if (!_startSoundDone) { _startSoundDone = true; startMatchSound(); _startSoundDone = true; } // fallback: evento gameStart cobre o caso normal
+  else _startSoundDone = true;
+  switchToGameScreen();
+  render();
+}
+// Account bearer stays scoped to this tab and to this server origin.
+const Account={
+ token:null,user:null,busy:false,
+ secure(){try{const u=new URL(Net.base());return u.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(u.hostname);}catch{return false;}},
+ save(result){this.token=result.token;this.user=result.account;try{sessionStorage.setItem('mdt_account',JSON.stringify({base:Net.base(),token:this.token}));}catch{}this.render();},
+ clear(){this.token=null;this.user=null;try{sessionStorage.removeItem('mdt_account');}catch{}this.render();},
+ render(){const a=$('account-status'),f=$('account-form'),b=$('account-active');if(a)a.textContent=this.user?'· '+this.user.username:'· visitante';if(f)f.style.display=this.user?'none':'';if(b)b.style.display=this.user?'':'none';},
+ async restore(){if(!Net.supported()||!this.secure()||this.token)return;let s;try{s=JSON.parse(sessionStorage.getItem('mdt_account')||'null');}catch{return;}if(!s||s.base!==Net.base()||!/^[a-f0-9]{64}$/.test(s.token))return;this.token=s.token;try{const r=await Net.api('/api/accounts/me');this.user=r.account;this.render();}catch(e){if(e.status===401)this.clear();else this.token=null;}},
+ feedback(msg){const el=$('account-feedback');if(el)el.textContent=msg;}
+};
+async function onAccountAuth(mode){
+ if(Account.busy)return;if(!Net.supported()||!Account.secure()){Account.feedback('Use HTTPS ou localhost para entrar com segurança.');return;}
+ const user=$('account-user'),pass=$('account-password');if(!user||!pass)return;
+ const body={username:user.value.trim(),password:pass.value};pass.value='';Account.busy=true;
+ try{const r=await Net.api('/api/accounts/'+(mode==='register'?'register':'login'),{method:'POST',body:JSON.stringify(body)});Account.save(r);Account.feedback('Conta autenticada.');}
+ catch(e){Account.feedback(e.message);}finally{Account.busy=false;}
+}
+async function onAccountLogout(){
+ if(Account.busy)return;Account.busy=true;
+ try{await Net.api('/api/accounts/logout',{method:'POST'});Account.clear();Account.feedback('Sessão da conta encerrada.');}
+ catch(e){if(e.status===401)Account.clear();Account.feedback(e.message);}finally{Account.busy=false;}
+}
+async function onAccountRecover(){
+ if(Account.busy||Net.enabled)return;
+ if(!Account.token||!Account.secure()){Account.feedback('Entre na conta primeiro.');return;}
+ const code=($('room-code-input')?.value||'').trim().toUpperCase();
+ if(!/^[A-Z0-9]{6}$/.test(code)){Account.feedback('Digite o código da sala.');return;}
+ Account.busy=true;
+ try{const r=await Net.api('/api/rooms/'+code+'/recover',{method:'POST',body:'{}'});Reconnect.save(r.code,r.seat,r.token);await Net.rejoin(r.code,r.seat,r.token);Account.feedback('Sala recuperada.');}
+ catch(e){Account.feedback(e.message);}finally{Account.busy=false;}
+}
+async function onCreateRoom() {
+  if (!updateGatePassed()) return;
+  if (!Net.serverOn) { showToast('Servidor offline', 'Sem conexão com o servidor — jogue localmente.', 'warning'); return; }
+  lobby.name = ($('player-name-input').value || 'Fazendeiro').trim() || 'Fazendeiro';
+  try {
+    onCfgChange();
+    await Net.create(lobby.name, Math.min(20, Math.max(1, +$('seasons-select').value || 1)), roomCfg);
+    sfx('good');
+    Net.pollLoop();
+  } catch (e) { showToast('Não foi possível criar a sala', e.message, 'danger'); }
+}
+async function onJoinRoom() {
+  if (!updateGatePassed()) return;
+  if (!Net.serverOn) { showToast('Servidor offline', 'Sem conexão com o servidor — jogue localmente.', 'warning'); return; }
+  const code = (($('room-code-input').value || '').trim() || '').toUpperCase();
+  if (!code) { $('room-code-input').focus(); showToast('Código vazio', 'Digite o código da sala.', 'warning'); return; }
+  lobby.name = ($('player-name-input').value || 'Fazendeiro').trim() || 'Fazendeiro';
+  try {
+    await Net.join(code, lobby.name);
+    sfx('good');
+    Net.pollLoop();
+  } catch (e) { showToast('Não foi possível entrar', e.message, 'danger'); }
+}

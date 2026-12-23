@@ -1,0 +1,500 @@
+ ov.hidden=true;ov.classList.remove('bulletin65','mdt-saci-premium');
+ const panel=ov.querySelector('.mdt-effect-panel'),head=panel?.querySelector('header'),btn=$('mdt-effect-ok'),body=$('mdt-effect-content');
+ if(head)head.innerHTML='<span class="gicon gi-warn" aria-hidden="true"></span>Efeito Recebido';
+ if(panel)panel.setAttribute('aria-label','Efeito recebido');
+ if(btn)btn.textContent='✓ Entendi';
+ if(body)body.removeAttribute('tabindex');
+ bulletin65State=null;
+}
+function bulletin65Card(n){
+ if(n.kind==='market69'&&lang62Current==='en')n={...n,title:'Reputation affected',source:'Black Market',scope:'Your farm',
+ description:String(n.actor||'Another farmer')+' hired a campaign: −15% on product sale values for 2 of your turns.',
+ details:['The penalty does not stack. This farm can be targeted only once per season.'],
+ advice:'Wait for the campaign to end or restore reputation at the Black Market for R$ 8,000.'};
+ const art=n.kind==='saci'?(art36('saci')||ui24Art('saci-hero')):n.kind==='card'?paintedCardURL({effect:n.art}):n.kind==='health'?ui24Art('icon-treatment'):n.kind==='tax'?ui24Art('icon-bank'):null;
+ const image=art?`<div class="bulletin65-art"><img src="${art}" alt="" decoding="async"></div>`:n.kind==='event'?`<div class="bulletin65-art">${notebookEventImage(MdT.eventDeck.find(e=>e.id===n.art)||game.event)}</div>`:'';
+ const tone=['positive','negative','neutral'].includes(n.tone)?n.tone:'neutral',details=(Array.isArray(n.details)?n.details:[]).map(d=>`<li>${esc(d)}</li>`).join('');
+ return `<li class="bulletin65-card ${tone}">${image}<div><h3>${esc(n.title||'Aviso')}</h3><span class="bulletin65-origin">${esc(n.source||'')} · ${esc(n.scope||'')} · T${esc(n.season)} R${esc(n.round)}</span><p>${esc(n.kind==='card'?MdT.cardDisplayText(n.description):n.description||'')}</p>${details?`<ul class="bulletin65-details">${details}</ul>`:''}${n.advice?`<p class="bulletin65-advice">${esc(n.advice)}</p>`:''}</div></li>`;
+}
+function renderEffectInbox(){
+ if(Net.enabled){bulletin65Reset();return renderEffectInboxLegacy65();}
+ const ov=$('mdt-effect-overlay');if(!ov)return;
+ // Primeiro conclui o tutorial ou a Gazeta. Bots jamais interrompem com avisos de outro jogador.
+ if(!game||game.gameOver||paused||!isHuman()||tutorial36.active||game.rulesOpen||
+    (loading36.active||(!tutorial36Done()&&tutorial36.seenGame!==(game.noticeSession||game)))){
+   bulletin65Reset();ov.hidden=true;currentEffectNotice=null;return;
+ }
+ const p=active(),items=(p.effectNotices||[]).filter(n=>!n.read&&!isNoticeSeen(noticeKey(p,n)));
+ if(!items.length){if(bulletin65State)bulletin65Reset();ov.hidden=true;currentEffectNotice=null;return;}
+ const keys=items.map(n=>noticeKey(p,n)),signature=keys.join('|');
+ if(bulletin65State?.game===game&&bulletin65State.seat===p.id&&bulletin65State.signature===signature&&!ov.hidden)return;
+ const first=ov.hidden||!bulletin65State||bulletin65State.game!==game||bulletin65State.seat!==p.id;
+ bulletin65State={game,seat:p.id,keys,signature};
+ const panel=ov.querySelector('.mdt-effect-panel'),head=panel?.querySelector('header'),btn=$('mdt-effect-ok'),body=$('mdt-effect-content');
+ // Use texto independente da arte e mantenha as ordens cronológicas originais.
+ const en=typeof lang62Current!=='undefined'&&lang62Current==='en';
+ const heading=en?'Turn bulletin':'Boletim do turno',cta=en?'Read all and continue':'Li tudo · Continuar turno';
+ if(head)head.innerHTML=giReplace(`<span>${heading}</span>`);
+ panel?.setAttribute('aria-label',heading);
+ body.innerHTML=giReplace(`<div class="bulletin65-summary"><span>${items.length} ${en?(items.length===1?'notice':'notices'):(items.length===1?'aviso':'avisos')}</span><span class="bulletin65-pause">${en?'Turn clock paused':'Relógio do turno pausado'}</span></div><ol class="bulletin65-list">${items.map(bulletin65Card).join('')}</ol>`);
+ body.setAttribute('tabindex','0');
+ btn.textContent=cta;
+ currentEffectNotice=null;
+ ov.classList.remove('mdt-saci-premium');ov.classList.add('bulletin65');closeGameMenu();if(typeof profile65Close==='function')profile65Close(false);ov.hidden=false;renderTimer();
+ if(first){sfx(items.some(n=>n.tone==='negative')?'bad':'good');btn.focus?.({preventScroll:true});}
+}
+
+function renderEffectInboxLegacy65(){
+ const ov=$('mdt-effect-overlay');if(!ov)return;
+ if(!game||game.gameOver||paused){ov.hidden=true;currentEffectNotice=null;return;}
+ const p=holderPlayer();const item=p?.role==='human'?(p.effectNotices||[]).find(n=>!n.read&&(Net.enabled?true:!isNoticeSeen(noticeKey(p,n)))):null;
+ if(!item){ov.hidden=true;currentEffectNotice=null;return;}
+ const key=noticeKey(p,item);if(currentEffectNotice?.key===key&&!ov.hidden)return;
+ currentEffectNotice={key,item,seat:p.id};
+ const art=item.kind==='saci'?(art36('saci')||ui24Art('saci-hero')):item.kind==='card'?paintedCardURL({effect:item.art}):item.kind==='health'?ui24Art('icon-treatment'):item.kind==='tax'?ui24Art('icon-bank'):null;
+ const image=art?`<div class="mdt-effect-art info64-media"><img src="${art}" alt=""/></div>`:item.kind==='event'?`<div class="mdt-effect-art mdt-event-art info64-media">${notebookEventImage(MdT.eventDeck.find(e=>e.id===item.art)||game.event)}</div>`:'';
+ const tone=['positive','negative','neutral'].includes(item.tone)?item.tone:'neutral';
+ $('mdt-effect-content').innerHTML=`<div class="mdt-effect-hero">${image}<div><h2>${esc(item.title)}</h2><span class="mdt-effect-tone ${tone}">${tone==='positive'?'Efeito positivo':tone==='negative'?'Efeito negativo':'Informação / efeito bloqueado'}</span><p>Origem: <b>${esc(item.source)}</b> · ${esc(item.scope)}</p><small>Temporada ${item.season} · Rodada ${item.round}</small></div></div><section><b>O que é?</b><p>${esc(item.kind==='card'?MdT.cardDisplayText(item.description):item.description)}</p></section><section class="mdt-effect-result"><b>O que faz?</b><div>${(item.details||[]).map(d=>`<p>${esc(d)}</p>`).join('')}</div></section><section class="mdt-effect-advice"><b>O que você precisa saber?</b><p>${esc(item.advice)} A confirmação apenas registra a leitura.</p></section>`;
+ ov.classList.toggle('mdt-saci-premium',item.kind==='saci');closeGameMenu();ov.hidden=false;$('mdt-effect-content').scrollTop=0;sfx(item.kind==='saci'?(tone==='negative'?'jesterBad':tone==='positive'?'jesterGood':'click'):(tone==='negative'?'bad':'good'));$('mdt-effect-ok')?.focus?.({preventScroll:true});
+}
+if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('keydown',e=>{const ov=$('mdt-effect-overlay');if(!ov||ov.hidden)return;if(e.key==='Tab'||e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation?.();if(bulletin65Pausing()&&e.key==='Tab'&&document.activeElement===$('mdt-effect-ok'))$('mdt-effect-content')?.focus?.();else $('mdt-effect-ok')?.focus?.();}},true);
+let noticeAckBusy=false;
+// Uma confirmação registra todos os avisos visíveis, sem alterar seus efeitos.
+async function acknowledgeEffect(){
+ if(Net.enabled)return acknowledgeEffectLegacy65();
+ if(!bulletin65Pausing())return;
+ const state=bulletin65State;
+ for(const key of state.keys){noticeSeen.add(key);try{sessionStorage.setItem(key,'1');}catch{}}
+ bulletin65Reset();
+ renderEffectInbox();
+ renderTimer();
+ sfx('click');
+}
+
+async function acknowledgeEffectLegacy65(){
+ if(!currentEffectNotice||noticeAckBusy)return;
+ const {key,item}=currentEffectNotice;
+ if(Net.enabled){
+   noticeAckBusy=true;const b=$('mdt-effect-ok');if(b)b.disabled=true;
+   try{const r=await Net.act('ackNotice',[item.id]);if(!r.ok){failToast(r);return;}}
+   catch(e){showToast('Rede',e.message,'warning');return;}
+   finally{noticeAckBusy=false;if(b)b.disabled=false;}
+ }else{noticeSeen.add(key);try{sessionStorage.setItem(key,'1');}catch{}}
+ if(currentEffectNotice?.key===key)currentEffectNotice=null;
+ renderEffectInbox();sfx('click');
+}
+function render() {
+  if(roll58Pending&&!turn58Current(roll58Pending))turn58FreeRoll(roll58Pending);
+  if(hand58View&&!hand58Current(hand58View))onCloseReveal();
+  if(hand58View?.targetPicking&&!hand58Pending)renderTargetPicker(hand58View.idx,holderPlayer().hand[hand58View.idx]);
+  if(pack58Opening&&!pack58Same(pack58Opening.ctx))pack58Dismiss(false);
+  ambient.sync();
+  if(music.on&&music._unlocked)music.boot();
+  refreshScene58();
+  if (!game) {renderEffectInbox();return;}
+  renderSeasonEvent(); renderHudProfile(); renderFarm(); renderSidebar(); renderChat();
+  syncTurnTimer(); // RF-032: relógio armado desde o início da vez
+  renderCardTray(); renderLog(); renderFarmers(); renderTimer(); renderNextPlayer();
+  if(currentModal==='cartas-loja')refreshCardShop();
+  refreshMarket52Shop();
+  renderEffectInbox();
+  if (bankOpen) renderBank(); // RF-053: preços da bolsa e saldo acompanham cada snapshot
+  renderSupplyAlert();
+  renderTreatmentGuide();
+  if(currentModal==='estacoes'&&$('modal-body')&&seasonNotebookTab==='atual'){const body=$('modal-body'),top=body.scrollTop;const html=giReplace(buildEstacoes());if(body.dataset.notebookHTML!==html){body.innerHTML=html;body.dataset.notebookHTML=html;body.scrollTop=top;}}
+  if(currentModal==='inventario'&&$('modal-body')){const body=$('modal-body'),top=body.scrollTop,html=giReplace(buildInventario());if(body._inv55Html!==html){const open=[...body.querySelectorAll('details[data-turn55-detail][open]')].map(el=>el.dataset.turn55Detail);const focus=document.activeElement?.closest?.('details[data-turn55-detail] summary')?.parentElement?.dataset.turn55Detail;body.innerHTML=html;body._inv55Html=html;for(const el of body.querySelectorAll('details[data-turn55-detail]')){el.open=open.includes(el.dataset.turn55Detail);if(el.dataset.turn55Detail===focus)el.querySelector('summary')?.focus({preventScroll:true});}body.scrollTop=top;}}
+  tutorial36Update();
+  renderBankBadge(); // RF-094: balãozinho de pedidos de empréstimo P2P pendentes para mim
+  if ($('room-panel') && Net.enabled && Net.code) Net.renderRoom({ seats: null });
+}
+function renderRollBtn() {
+  const b = $('btn-roll');
+  if (b) b.disabled = !game || game.gameOver || !isHuman() || game.hasRolled || rolling;
+}
+function renderNetStatus() {
+  const wrap = $('online-box-wrap');
+  if (!wrap) return;
+  if (!Net.supported()) { wrap.style.display = 'none'; return; }
+  wrap.style.display = '';
+  const el = $('net-status');
+  if (el) {
+    el.className = `net-status ${Net.serverOn ? 'on' : 'off'}`;
+    el.textContent = Net.serverOn ? '● servidor online' : '● servidor offline';
+  }
+  ['btn-join-room', 'btn-create-room'].forEach(id => { const b = $(id); if (b) b.disabled = !Net.serverOn || !!Net.code; });
+}
+function renderSeasonEvent() {
+  const el = $('season-event-row'); if (!el) return;
+  const ev = game.event, cl = MdT.climates[game.climate];
+  // RF-131/RN-079 (v3.24.0): troca REAL de clima/evento → fundo BRANCO por 12 s (carimbo de expiração)
+  const evKey = `${game.seasonNumber}|${game.climate}|${ev.name ?? ''}`;
+  const nowEv = Date.now();
+  if (_evKey === '') _evKey = evKey; // primeira exibição da partida não dispara o flash
+  else if (evKey !== _evKey) {
+    _evKey = evKey;
+    _evWhiteUntil = nowEv + 12000;
+    clearTimeout(_evTimer);
+    _evTimer = setTimeout(() => { _evTimer = null; renderSeasonEvent(); }, 12100);
+    if (_evTimer && _evTimer.unref) _evTimer.unref(); // RN-075 b: cosmético não segura processo
+  }
+  const evWhite = nowEv < _evWhiteUntil;
+  const stars = (game.seasonStars || []).filter(pid=>MdT.products[pid]).map(pid => pIcon(pid, 'pimg-sm')).join(''); // RF-063
+  // RF-099 (v3.13.0): sem título e sem pills de temporada no topo — ficam clima, evento e estrelas
+  // (revoga parcialmente RF-086 quanto às pills; a temporada/rodada segue no modal ⏳ Estações & Clima, RN-049)
+  // RF-144/RN-090 (ciclo 28): grade organizada — medalhão 68 px, clima 38 px, título na 1ª linha, texto sem corte, estrelas 28 px
+  el.innerHTML = `<button type="button" class="ev-banner mdt-event-open ${ev.tone ?? 'neutral'}${evWhite ? ' ev-white' : ''}" onclick="onOpenModal('estacoes')" aria-label="Abrir Estações e Eventos: ${esc(cl.name+' '+(ev.name||''))}">
+    <span class="mdt62-tv-head"><span>Jornal Rural</span><span class="mdt62-tv-live">Boletim da rodada</span></span><span class="mdt-event-picture">${seasonImage(game.climate, ev)}</span><span class="ev-main"><span class="mdt-event-top"><strong class="ev-title-tx">${esc(cl.name)}${ev.name ? ` — ${esc(ev.name)}` : ''}</strong><span class="mdt-event-round">T${game.seasonNumber} · R${game.round}/${game.roundsThisSeason||MdT.ROUNDS_PER_SEASON} <span id="sound58-board">${scene58Period()==='day'?'Dia':'Noite'}</span></span></span><span class="ev-desc">${esc(cl.text)} ${esc(ev.text||'')}</span>${stars?`<span class="ev-stars">${giIcon('star')}<span class="ev-stars-tx">Estrelas da estação</span>${stars}</span>`:''}<span class="mdt-event-more">Ver caderno de estações ›</span></span></button>`;
+}
+/** RF-028: novo turno humano → destaca o card de alertas, depois o dado guia a sequência. */
+function queueAttention() {
+  clearTimeout(attnTimer); attnTimer = null;
+  const evCard = document.querySelector ? document.querySelector('#season-event-row .ev-banner') : null;
+  if (evCard) evCard.classList.add('alert-focus');
+  attnTimer = setTimeout(() => {
+    attnTimer = null;
+    if (evCard) evCard.classList.remove('alert-focus');
+    // brilho passa para o dado, indicando a ação esperada (some após rolar)
+    if (!game || game.gameOver || game.hasRolled || !isHuman() || game.rulesOpen) return;
+    const d = $('dice-face'), b = $('btn-roll');
+    if (d) d.classList.add('dice-hint');
+    if (b) b.classList.add('dice-hint');
+  }, 2300);
+}
+function clearAttention() {
+  clearTimeout(attnTimer); attnTimer = null;
+  const evCard = document.querySelector ? document.querySelector('#season-event-row .ev-banner') : null;
+  if (evCard) evCard.classList.remove('alert-focus');
+  const d = $('dice-face'), b = $('btn-roll');
+  if (d) d.classList.remove('dice-hint');
+  if (b) b.classList.remove('dice-hint');
+}
+
+function renderHudProfile() {
+  const el = $('hud-profile'); if (!el) return;
+  const p = active(); if (!p) { el.innerHTML = ''; return; }
+  const me = Net.enabled ? (game.activePlayer === Net.seat) : isHuman();
+  el.classList.toggle('mdt-mine-turn',me);
+  // RF-088/RN-042: Perfil em LINHA ÚNICA — ⚡ Nome (você) 🌱n 🐄n 🃏n | R$ | ⏳Ns
+  el.innerHTML = me ? `<div class="hp-line"><span class="mdt-turn-label">${giIcon('bolt')} SUA VEZ</span></div>` : `<div class="hp-line"><span class="mdt-turn-label">VEZ DE</span>${avatarHTML(p,'av-sm')}<span class="hp-name" title="${esc(p.name)}">${giReplace(esc(p.name))}</span></div>`;
+  // RF-028: ao virar turno humano (e ainda não rolou), sequência de atenção alerta → dado
+  if (isHuman() && !game.hasRolled && !game.gameOver && !paused && !game.rulesOpen && !attnTimer
+      && !(document.querySelector && document.querySelector('#dice-face.dice-hint'))) queueAttention();
+  if (game.hasRolled && attnTimer === null) clearAttention();
+}
+
+/* ═══ RF-058: card central "Próximo Jogador:" (~2,5 s, não bloqueia cliques) ═══ */
+let _npKey = null, _npTimer = null;
+function renderNextPlayer() {
+  const ov = $('nextplayer-overlay'); if (!ov || !game) return;
+  if (game.gameOver || paused || (game && game.rulesOpen)) return;
+  const mineTurn = Net.enabled ? (game.activePlayer === Net.seat) : (active() && active().role !== 'bot');
+  const key = `${game.seasonNumber}:${game.round}:${game.activePlayer}:${mineTurn ? 'me' : 'other'}`;
+  if (key === _npKey) return;
+  _npKey = key;
+  if (mineTurn) {ov.classList.remove('show');clearTimeout(_npTimer);return;} // spec: só quando a vez é de OUTRO jogador
+  const p = active(); if (!p) return;
+  $('nextplayer-card').innerHTML = giReplace(`
+    ${avatarHTML(p, 'av-lg')}
+    <div>
+      <div style="font-size:calc(11px * var(--mdt-text-scale));color:var(--cream-dim);letter-spacing:2px;text-transform:uppercase">Próximo Jogador:</div>
+      <div style="font-family:'Fraunces',serif;font-size:calc(21px * var(--mdt-text-scale));font-weight:800;color:var(--gold-light);margin-top:2px">${esc(p.name)}</div>
+    </div>`);
+  ov.classList.add('show');
+  clearTimeout(_npTimer);
+  _npTimer = setTimeout(() => { const o = $('nextplayer-overlay'); if (o) o.classList.remove('show'); }, 2500);
+  sfx('click');
+}
+// P52: a mesma referência de variação da janela Cotações.
+function market52Change(pid,key='sell'){
+  const p=MdT.products[pid],q=game?.market?.[pid],h=game?.marketHistory?.[pid]||[];
+  if(!q||!Number.isFinite(q[key]))return 0;
+  const last=h[h.length-1],matches=last&&last.sell===q.sell&&last.processed===q.processed;
+  const prev=(matches?h[h.length-2]:last)?.[key]??(key==='processed'?p?.processedPrice:p?.baseSell);
+  if(!Number.isFinite(prev)||prev<=0)return 0;
+  return (q[key]-prev)/prev*100;
+}
+function quoteTrend62(pid,key='sell'){
+  const d=market52Change(pid,key),dir=d===0?'steady':d>0?'up':'down';
+  const n=Math.abs(d),fmt=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:n>0&&n<.1?3:1});
+  const label=dir==='steady'?'Estável':dir==='up'?'Em alta':'Em baixa';
+  return `<span class="mdt62-market-trend ${dir}" aria-label="${label}, ${fmt.format(n)}%" title="${label}"><span aria-hidden="true">${dir==='up'?'▲':dir==='down'?'▼':'−'}</span> <b>${d>0?'+':d<0?'−':''}${fmt.format(n)}%</b></span>`;
+}
+function market52Badge(pid){const d=market52Change(pid);if(Math.abs(d)<0.05)return '';const up=d>0, label=`Cotação ${up?'em alta':'em baixa'}: ${up?'+':''}${d.toFixed(1)}%`;return `<span class="market52-trend ${up?'up':'down'}" role="img" aria-label="${label}" title="${label}">${up?'⬆':'⬇'}</span>`;}
+function refreshMarket52Shop(){if(currentModal!=='loja')return;for(const art of document.querySelectorAll('[data-market52-pid]')){const html=market52Badge(art.dataset.market52Pid);const old=art.querySelector('.market52-trend');if(old?.outerHTML===html||(!old&&!html))continue;old?.remove();if(html)art.insertAdjacentHTML('beforeend',html);}}
+let detail52Pid=null;
+// P65: deliberate sale of one lot only in local games. Confirmation is scoped to the exact state.
+let lot65Pending=null;
+const lot65Text=(pt,en)=>lang62Current==='en'?en:pt;
+function lot65CapacityLine(p,pid=null){
+  if(Net.enabled||!p||!MdT.lotCapacity65)return '';
+  const cap=MdT.lotCapacity65(p,pid||MdT.productIds[0]),free=Math.max(0,cap.total-cap.used);
+  const overall=lot65Text('Fazenda','Farm')+' '+cap.used+'/'+cap.total;
+  const type=pid?'<b>'+lot65Text('Tipo','Type')+' '+cap.own+'/'+cap.perType+'</b>':'';
+  return `<div class="lot65-capacity"><b>${overall}</b>${type}<span>${free} ${lot65Text('vagas','slots')}</span></div>`;
+}
+function lot65ExitUI(p,id){
+  if(Net.enabled||!p||!MdT.lotExitQuote65)return '';
+  const quote=MdT.lotExitQuote65(game,id),can=canUse()&&p.role==='human';
+  return `${lot65CapacityLine(p,id)}${quote&&p.role==='human'?`<section class="lot65-exit">
+    <h4>${lot65Text('Gestão de lotes','Manage lots')}</h4>
+    <p>${lot65Text('Venda um lote para reduzir a manutenção e liberar espaço. O estoque colhido permanece.','Sell one lot to reduce upkeep and free space. Harvested inventory remains.')}</p>
+    <div>${lot65Text('Resgate do lote mais jovem','Youngest lot resale value')}: <b class="lot65-recovery">${money.format(quote.amount)}</b></div>
+    ${!can?`<p>${lot65Text('Disponível após produzir no seu turno.','Available after producing on your turn.')}</p>`:''}
+    <div class="lot65-actions"><button type="button" class="btn btn-gold" id="lot65-prepare" onclick="onPrepareLot65('${id}')" ${can?'':'disabled'}>${lot65Text('Vender lote','Sell lot')}</button></div>
+    <div id="lot65-confirm" hidden></div>
+  </section>`:''}`;
+}
+function lot65Stamp(id,q){return JSON.stringify({season:game.seasonNumber,round:game.round,seat:active().id,id,quote:q});}
+function onPrepareLot65(id){
+  if(Net.enabled||!canUse()||currentModal!=='producao-detalhe'||detail52Pid!==id)return;
+  const q=MdT.lotExitQuote65(game,id),box=$('lot65-confirm');if(!q||!box)return;
+  lot65Pending={game,stamp:lot65Stamp(id,q)};
+  const losses=q.affected.map(x=>`<div class="lot65-warning"><b>${esc(lot65Text(x.name,lang62Dict[x.name]||x.name))}</b><span>${lot65Text('Capital comercial perdido','Business cash lost')}: ${money.format(x.balance)}</span><span>${lot65Text('Produtos prontos perdidos','Finished goods lost')}: ${x.lostStock} · ${lot65Text('Em preparo perdidos','Orders lost')}: ${x.lostPending}</span><span>${lot65Text('Investimento e receitas vinculadas também serão perdidos.','Investment and linked recipes will also be lost.')}</span></div>`).join('');
+  box.innerHTML=`<p><b>${lot65Text('Confirme a venda de 1 lote','Confirm sale of 1 lot')} · ${money.format(q.amount)}</b></p>${losses}<div class="lot65-actions"><button type="button" class="btn btn-red" id="lot65-commit" onclick="onConfirmLot65('${id}')">${q.affected.length?lot65Text('Vender e encerrar comércio','Sell and close business'):lot65Text('Confirmar venda','Confirm sale')}</button><button type="button" class="btn btn-gold" onclick="onCancelLot65()">${lot65Text('Cancelar','Cancel')}</button></div>`;
+  box.hidden=false;box.scrollIntoView({block:'nearest'});$('lot65-commit')?.focus({preventScroll:true});
+}
+function onCancelLot65(){lot65Pending=null;const b=$('lot65-confirm');if(b){b.hidden=true;b.replaceChildren();}$('lot65-prepare')?.focus({preventScroll:true});}
+function onConfirmLot65(id){
+  if(Net.enabled||!canUse()||currentModal!=='producao-detalhe'||detail52Pid!==id)return;
+  const q=MdT.lotExitQuote65(game,id),pending=lot65Pending;lot65Pending=null;
+  if(!q||pending?.game!==game||pending.stamp!==lot65Stamp(id,q)){
+    onCancelLot65();showToast(lot65Text('Lote alterado','Lot changed'),lot65Text('Confira novamente o valor e os riscos.','Review the price and risks again.'),'warning');return;
+  }
+  dispatch('sellProductionLot65',[id,q.affected.length>0],{sound:'cash',onOk:r=>showToast(lot65Text('Lote vendido','Lot sold'),money.format(r.income),'success')});
+}
+
+function openProduction52(pid){if(!game||!MdT.products[pid])return;detail52Pid=pid;onOpenModal('producao-detalhe');}
+function buildProduction52(){const p=active(),id=detail52Pid,prod=MdT.products[id];if(!p||!prod)return '';const t=MdT.productionStatus(p,id,game.hasRolled);return `<div style="display:flex;gap:12px;align-items:center">${pIcon(id,'pimg-xl')}<div><h3>${esc(prod.name)}</h3><p>${esc(prod.note||'')}</p></div></div><p>Produção: ${p.productions[id]||0} · Estoque: ${Math.round(p.inventory[id]||0)} ${esc(prod.unit)}</p><p>Rendimento base por lote: <b>${prod.yield} ${esc(prod.unit)}</b> · Água: ${prod.water} · Energia: ${prod.energy}</p><p>Próxima entrega: ${t.nextDelivery===0?'no dado':t.nextDelivery+' rodada(s)'} · Sanidade: ${6-(p.disease[id]||0)}/6</p><p>Cotação atual: ${money.format(game.market[id]?.sell||0)} · ${market52Change(id).toFixed(1)}%</p><p>Preço-base de aquisição: ${money.format(prod.buyCost)}</p>${lot65ExitUI(p,id)}`;}
+let dice52Timer=null,dice52Hidden=false;
+function syncDice52(){const el=$('dice-panel');if(!el)return;const hide=!!game?.hasRolled&&!rolling&&!tutorial36.active;if(hide===dice52Hidden)return;dice52Hidden=hide;clearTimeout(dice52Timer);el.classList.remove('mdt52-leaving','mdt52-entering','mdt52-dismissed');el.inert=hide;el.setAttribute('aria-hidden',String(hide));if(hide){el.classList.add('mdt52-leaving');if(el.contains(document.activeElement))$('btn-end-turn')?.focus({preventScroll:true});dice52Timer=setTimeout(()=>{if(dice52Hidden){el.classList.remove('mdt52-leaving');el.classList.add('mdt52-dismissed');}},280);}else{el.classList.add('mdt52-entering');dice52Timer=setTimeout(()=>el.classList.remove('mdt52-entering'),280);}}
+
+function renderFarm() {
+  const p = active(); if (!p) return;
+  const plot65Owner=String(p.id)+':'+String(game?.noticeSession||'');
+  if(window.plot65Owner!==plot65Owner){window.plot65Owner=plot65Owner;plot65Expanded=null;}
+  $('farm-title').innerHTML = `${giIcon('farm')} Fazenda de ${esc(p.name)}`;
+  const grid = $('farm-grid');
+  const owned = MdT.productIds.filter(pid => (p.productions[pid] ?? 0) > 0);
+  if (owned.length && !owned.includes(selectedProduct)) selectedProduct = owned[0];
+  const plot65HTML = owned.length ? owned.map(pid => {
+    const prod = MdT.products[pid];
+    const dis = p.disease[pid] ?? 0;
+    const neg = p.neglected ? (p.neglected[pid] ?? 0) : 0;
+    const prot = p.protect ? (p.protect[pid] ?? 0) : 0; // RN-015: imunidade pós-tratamento
+    const col = dis >= 4 ? '#ff5050' : dis >= 2 ? '#f0a030' : '#5bc060';
+    const pestTag = dis > 0
+      ? `<span style="color:${col};font-weight:800;display:inline-flex;align-items:center;gap:2px" title="${MdT.pests[prod.pest].name} — nível ${dis}/6. Trate logo!">${pestIcon(prod.pest)}${dis}</span>` // RF-100 b: praga em selo compacto (mesma cor/severidade da antiga barra)
+      : `<span style="color:#5bc060" title="Saudável — sem praga">${giIcon('check', 'width:12px;height:12px')}</span>`;
+    const timing=MdT.productionStatus(p,pid,game.hasRolled);
+    const t=MdT.productTiming[pid]||{}, ages=MdT.lotAges(p,pid), breeders=ages.filter(a=>a>= (t.reproAge||Infinity)).length;
+    const repro=prod.kind==='animal'&&t.reproCycle?`<div class="farm52-repro" title="Reprodução exige ao menos dois lotes adultos; janela a cada ${t.reproCycle} rodadas">${giIcon('drop','width:11px;height:11px')} Reprodutores: ${breeders}/${ages.length} · ciclo ${t.reproCycle}r</div>`:'';
+    const tb={pct:timing.pct,col:'#9be29b',lbl:timing.nextDelivery===0?'Entrega no dado':`${timing.nextDelivery} rodada(s)`,tip:timing.nextDelivery===0?'Entrega no dado':`Próxima entrega em ${timing.nextDelivery} rodada(s)`};
+    // RF-118 (v3.21.0): selo vermelho GERAL no canto esquerdo — reflete SÓ o estado real do motor (RN-067 b)
+    const risky = dis > 0 || neg >= MdT.NEGLECT_LIMIT;
+    const riskTip = neg >= MdT.NEGLECT_LIMIT
+      ? `PERIGO: ${prod.name} MORRE na próxima rodada sem tratamento!`
+      : `Produção em risco: ${MdT.pests[prod.pest].name} — nível ${dis}/6. Trate já!`;
+    return `<article class="farm52-shell"><button aria-pressed="${pid === selectedProduct}" class="farm-tile${pid === selectedProduct ? ' selected' : ''}${risky ? ' tile-shake' : ''}" data-pid="${pid}" onclick="onSelectProduct('${pid}')">
+      ${risky ? `<span class="risk-badge" title="${riskTip}">${riskSVG(27)}</span>` : ''}${market52Badge(pid)}
+      <div class="farm64-art-frame">${pIcon(pid, 'pimg-lg')}${prot > 0 ? `<span class="farm52-protection" style="position:absolute;top:-6px;right:-8px;font-size:calc(12px * var(--mdt-text-scale));filter:drop-shadow(0 0 4px #7fd4ff)" title="Protegida por ${prot} rodada(s) — 0% de chance de efeito negativo (RN-015)">${giIcon('shield', 'width:14px;height:14px')}</span>` : ''}</div>${'' /* RF-100/RN-050: coluna centrada, mesmas informações, formato quadrado */}
+      <div class="ft-name">${prod.name}${neg >= MdT.NEGLECT_LIMIT ? ' <span style="color:#ff7070" title="Morre na próxima rodada sem tratamento!">☠</span>' : ''}</div>
+      <div class="farm64-summary"><div class="ft-mid"><span class="ft-qty">×${p.productions[pid]}</span>${pestTag}${prot > 0 ? `<span style="color:#7fd4ff" title="Imunidade pós-tratamento (RN-015): restam ${prot} rodada(s)">${giIcon('shield', 'width:12px;height:12px')}${prot}</span>` : ''}</div>
+      <div class="ft-stock">${Math.round(p.inventory[pid] ?? 0)} ${esc(prod.unit)}</div></div>
+      <div class="farm64-yield" title="Rendimento base por lote antes dos modificadores"><span>Por lote:</span> <b data-farm64-yield="${prod.yield}">${prod.yield} ${esc(prod.unit)}</b></div><div class="farm64-consumption" aria-label="Consumo por rodada">
+        <span class="farm64-resource water" title="Água por rodada: ${prod.water*p.productions[pid]}"><strong>${giIcon('drop')}<b data-farm64-water>${prod.water*p.productions[pid]}</b></strong><small>Água</small></span>
+        <span class="farm64-resource energy" title="Energia por rodada: ${prod.energy*p.productions[pid]}"><strong>${giIcon('bolt')}<b data-farm64-energy>${prod.energy*p.productions[pid]}</b></strong><small>Energia</small></span>
+      </div>
+      <div class="mdt-health-bar" title="Sanidade: ${6-dis}/6"><span style="width:${Math.max(0,100-dis/6*100)}%;background:${col}"></span></div>
+      <div class="time-bar" title="${tb.tip}"><div class="time-fill" style="width:${tb.pct}%;background:${tb.col}"></div><span class="time-lbl">${giIcon('sprout','width:11px;height:11px')} ${giReplace(tb.lbl)}</span></div>${repro}
+    </button><button type="button" class="farm52-help" aria-label="Detalhes de ${esc(prod.name)}" onclick="openProduction52('${pid}')">?</button></article>`;
+  }).join('') : `<div style="grid-column:1/-1;text-align:center;padding:20px;color:var(--cream-muted);font-size:calc(12px * var(--mdt-text-scale))">Nenhuma produção. Abra a 🛒 Loja para comprar.</div>`;
+  if(grid._plot65HTML!==plot65HTML){grid.innerHTML=plot65HTML;grid._plot65HTML=plot65HTML;}
+  if(plot65Expanded&&!owned.includes(plot65Expanded))plot65Expanded=null;
+  plot65Sync();
+  renderProductionSummary(p);
+  $('resource-chips').hidden = p === balanceHolder();
+  $('resource-chips').innerHTML = giReplace([['🌾', Math.round(p.inventory.racao), 'Ração'], ['💧', Math.round(p.inventory.agua), 'Água'], ['⚡', Math.round(p.inventory.energia), 'Energia']]
+    .map(([i, v, l]) => `<span class="res-chip">${i} ${v} <span style="opacity:.6">${l}</span></span>`).join(''));
+}
+/** Estimativa da venda de TODOS os processados com os multiplicadores ativos. */
+function renderProductionSummary(p) {
+  const el=$('mdt-production-summary'); if(!el)return;
+  const lots=MdT.productIds.reduce((n,id)=>n+(p.productions[id]||0),0), mature=MdT.productIds.reduce((n,id)=>n+MdT.matureC(p,id),0);
+  const sick=MdT.productIds.filter(id=>p.productions[id]>0&&p.disease[id]>0).length;
+  el.innerHTML=`<div class="mdt-stat"><span>Lotes maduros</span><b>${mature}/${lots}</b><progress max="${Math.max(1,lots)}" value="${mature}"></progress></div><div class="mdt-stat"><span>Sanidade</span><b>${sick} em atenção</b><progress max="${Math.max(1,MdT.productIds.filter(id=>p.productions[id]>0).length)}" value="${MdT.productIds.filter(id=>p.productions[id]>0&&!(p.disease[id]>0)).length}"></progress></div>`;
+  const me=holderPlayer(), trade=$('nav-comercios');
+  if(trade)trade.hidden=!me||!Object.keys(me.businesses||{}).length;
+  renderOwnBalanceHUD();
+  renderTurn55Strip();
+}
+function balanceData(p){
+  const stock=MdT.productIds.reduce((n,id)=>n+(p.inventory[id]||0)*(game.market[id]?.sell||0)+(p.processed[id]||0)*(game.market[id]?.processed||0),0);
+  const tax=p.tax||{}, forecast=game.gameOver?0:MdT.seasonTaxQuote(game,p,true).remaining;
+  const pts=MdT.finalDetail(p).total;
+  const r=p.turnReport, current=r&&r.season===game.seasonNumber&&r.round===game.round&&!r.closed;
+  const bank=p.bank||{}, portfolio=Object.entries(bank.stocks||{}).reduce((n,[id,lot])=>n+(game.market.stocks?.[id]?.price||0)*(lot.qty||0),0);
+  const contracts=game.loans?.list||[], owed=contracts.filter(l=>l.from===p.id).reduce((n,l)=>n+(l.left||0),0), receivable=contracts.filter(l=>l.to===p.id).reduce((n,l)=>n+(l.left||0),0);
+  return {stock,tax,forecast,pts,r,current,bank,portfolio,owed,receivable,profit:p.revenue-p.expenses};
+}
+function balanceMetric(label,value,cls=''){return `<div class="mdt-balance-metric ${cls}"><span>${label}</span><strong>${value}</strong></div>`;}
+function balanceHolder(){return Net.enabled?(Net.seat!=null?game?.players?.[Net.seat]:null):holderPlayer();}
+// Perfil público e privado da própria fazenda; renderiza o painel extenso só quando aberto.
+let profile65Watch=null,profile65Turn='',profile65Game=null;
+function profile65Mount(){
+ const pin=$('profile65-pinned'),top=$('hud-top'),screen=$('game-screen');
+ if(!pin||!top||!screen)return;
+ const mobile=window.matchMedia('(max-width:900px), (max-height:540px) and (max-width:1100px)').matches;
+ if(mobile===!pin.hidden)return;
+ const left=screen.querySelector('.hud-left'),right=screen.querySelector('.hud-right');
+ if(!left||!right)return;
+ if(mobile){pin.append(left,right);pin.hidden=false;}else{top.prepend(left);top.append(right);pin.hidden=true;}
+ screen.classList.toggle('profile65-pinned-mode',mobile);
+}
+if(typeof window.matchMedia==='function')window.matchMedia('(max-width:900px), (max-height:540px) and (max-width:1100px)').addEventListener?.('change',profile65Mount);
+
+function profile65Blocked(){
+  return !game||game.gameOver||paused||!!currentModal||!!game.rulesOpen||tutorial36.active||!$('game-screen')?.classList.contains('active')||!$('mdt-effect-overlay')?.hidden||
+    ['season-overlay','gameover-overlay'].some(id=>$(id)?.classList.contains('open'))||$('mdt-game-menu')?.open;
+}
+function profile65Key(){return game?game.seasonNumber+':'+game.round+':'+game.activePlayer:'';}
+function profile65Closed(){
+  if($('profile65-dialog')?.open)return;
+  profile65Watch?.disconnect();profile65Watch=null;
+  $('profile65-trigger')?.setAttribute('aria-expanded','false');
+}
+function profile65Close(refocus=true){
+  const dlg=$('profile65-dialog');if(!dlg?.open)return false;
+  dlg.close();profile65Closed();
+  if(refocus&&!profile65Blocked())$('profile65-trigger')?.focus({preventScroll:true});
+  return true;
+}
+function profile65Backdrop(e){if(e.target!==$('profile65-dialog'))return;const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)profile65Close();}
+function profile65Open(){
+  const dlg=$('profile65-dialog'),p=balanceHolder();if(!p||!dlg||dlg.open||profile65Blocked())return;
+  profile65Game=game;profile65Turn=profile65Key();renderProfile65Details(p);
+  dlg.showModal();$('profile65-trigger')?.setAttribute('aria-expanded','true');sfx('click');
+  if(typeof MutationObserver==='function'){
+    profile65Watch=new MutationObserver(()=>{if(profile65Blocked())profile65Close(false);});
+    for(const id of ['game-screen','mdt-effect-overlay','season-overlay','gameover-overlay','main-modal','mdt-game-menu']){
+      const element=$(id);if(element)profile65Watch.observe(element,{attributes:true,attributeFilter:['class','hidden','open']});
+    }
+  }
+}
+function profile65OpenInventory(){profile65Close(false);onOpenModal('inventario');$('main-modal')?.querySelector('.modal-hdr button')?.focus({preventScroll:true});}
+function profile65OpenSupplies(){profile65Close(false);openSupplyAlerts();$('main-modal')?.querySelector('.modal-hdr button')?.focus({preventScroll:true});}
+function renderProfile65Details(p){
+  const el=$('profile65-details');if(!el||!p)return;
+  const count=(icon,n,label)=>`<div class="profile65-stat">${giIcon(icon)}<b>${Math.round(n)}</b><small>${label}</small></div>`;
+  const res=[['feed','racao','Ração',MdT.needFeed],['water','agua','Água',MdT.needWater],['energy','energia','Energia',MdT.needEnergy]];
+  const html=`<div class="profile65-identity">${avatarHTML(p,'av-lg')}<h3 data-i18n-user>${esc(p.name)}</h3></div><div class="profile65-wallet ${p.cash<0?'negative':''}"><span>Caixa</span> · ${money.format(p.cash)}</div>
+  <section class="profile65-section"><h3>Produções e cartas</h3><div class="profile65-grid">${count('sprout',MdT.cntKind(p,'plant'),'Cultivos')}${count('cow',MdT.cntKind(p,'animal'),'Animais')}${count('cards',(p.hand||[]).length,'Cartas')}</div></section>
+  <section class="profile65-section"><h3>Recursos da fazenda</h3><div class="profile65-grid">${res.map(([id,key,label,calc])=>{const have=Math.round(p.inventory?.[key]||0),need=Math.ceil(calc(p));return `<div class="profile65-stat" data-personal-resource="${key}">${giIcon(SHOP_ITEM_GI[id])}<b>${have}</b><small>${label}</small><small class="${have<need?'profile65-low':''}"><span>Por rodada</span>: ${need}</small></div>`}).join('')}</div></section>
+  ${p.tax?.debt?`<div class="profile65-debt"><b>Dívida fiscal</b> · ${money.format(p.tax.debt)}</div>`:''}
+  <div class="profile65-actions"><button type="button" class="btn btn-ghost btn-sm mdt-hud-link" onclick="profile65OpenInventory()">${giIcon('crate')} Inventário e balanço</button><button type="button" class="btn btn-ghost btn-sm" onclick="profile65OpenSupplies()">${giIcon('shop')} Comprar insumos</button></div>`;
+  if(el._profile65HTML!==html){
+    const action=document.activeElement?.closest('.profile65-actions button'),focus=action?Array.from(el.querySelectorAll('.profile65-actions button')).indexOf(action):-1;
+    el.innerHTML=html;el._profile65HTML=html;if(focus>=0)el.querySelectorAll('.profile65-actions button')[focus]?.focus({preventScroll:true});
+  }
+}
+function renderOwnBalanceHUD(){
+  profile65Mount();const el=$('mdt-personal-hud'),p=balanceHolder();if(!el)return;
+  const dlg=$('profile65-dialog');if(dlg?.open&&(!p||profile65Game!==game||profile65Turn!==profile65Key()||profile65Blocked()))profile65Close(false);
+  if(!p){el.innerHTML='';el._profile65Avatar=null;return;}
+  if(!$('profile65-trigger')){
+    el.innerHTML=`<div class="profile65-bar"><button type="button" id="profile65-trigger" class="profile65-trigger" aria-label="Abrir detalhes da fazenda" title="Abrir detalhes da fazenda" aria-haspopup="dialog" aria-controls="profile65-dialog" aria-expanded="false" onclick="profile65Open()"></button><div class="mdt-owner-line"><b id="profile65-name" data-i18n-user></b><button type="button" id="hud69-turn-report" aria-label="Relatório do turno" title="Relatório do turno" onclick="openTurn55()"><span class="gicon gi-scroll" aria-hidden="true"></span><span class="hud69-report-label" aria-hidden="true">Relatório do turno</span></button></div><strong id="profile65-cash"></strong></div>`;
+    el._profile65Avatar=null;
+  }
+  const avatarKey=[p.id,p.avatar,p.iaIcon,p.name];
+  if(!el._profile65Avatar||avatarKey.some((val,i)=>val!==el._profile65Avatar[i])){
+    $('profile65-trigger').innerHTML=avatarHTML(p,'av-sm');el._profile65Avatar=avatarKey;
+  }
+  const fullName=String(p.name||'Fazendeiro'),name=$('profile65-name'),cash=$('profile65-cash'),value=money.format(p.cash);
+  if(name.textContent!==fullName){name.textContent=fullName;name.title=fullName;}
+  if(cash.textContent!==value){cash.textContent=value;cash.title=value;}
+  cash.classList.toggle('negative',p.cash<0);
+  if(dlg?.open)renderProfile65Details(p);
+}
+let inventoryTab='resumo';
+function onInventoryTab(id){if(!['resumo','rodada','estoque','patrimonio','conquistas'].includes(id))return;inventoryTab=id;const body=$('modal-body');if(body&&currentModal==='inventario'){body.innerHTML=giReplace(buildInventario());body._inv55Html=body.innerHTML;}}
+// P55: presentation only. Reports use the holder's authoritative engine records.
+function turn55Model(p,g){
+  const r=p?.turnReport, current=r&&!r.closed&&r.season===g?.seasonNumber&&r.round===g?.round?r:null;
+  const last=p?.lastTurnReport||(r?.closed?r:null);
+  const val=x=>Number.isFinite(x)?x:null;
+  const build=(x,closed)=>{if(!x)return null;const rev=closed?val(x.revenue):val(p.revenue-x.openingRevenue),exp=closed?val(x.expenses):val(p.expenses-x.openingExpenses),cash=closed?val(x.cash):val(p.cash);return {season:x.season,round:x.round,roll:val(x.roll),bonus:val(x.bonus),rev,exp,cash,net:rev!==null&&exp!==null?rev-exp:null,delta:closed?val(x.cashDelta):val(p.cash-x.openingCash),harvest:(Array.isArray(x.harvestDetail)?x.harvestDetail:[]).filter(h=>MdT.products[h.pid]&&Number.isFinite(h.units)),tax:closed?x.tax:null,upkeep:closed?x.upkeep:null,refund:closed?val(x.shopRefund):null};};
+  return {current:build(current,false),last:build(last,true)};
+}
+function turn55Money(v){return Number.isFinite(v)?money.format(v):'—';}
+function turn55Tone(v){return v==null?'':v<0?'negative':v>0?'positive':'';}
+function openTurn55(){tutorial38ClearHint();onOpenModal('inventario');onInventoryTab('rodada');$('modal-title').innerHTML=giIcon('scroll')+' <span>Relatório do turno</span>'; }
+function renderTurn55Strip(){
+ const el=$('turn55-strip'),p=balanceHolder();if(!el)return;
+ if(!p||!game||game.gameOver){el.hidden=true;el.innerHTML='';return;}
+ const m=turn55Model(p,game),r=m.current||m.last;el.hidden=false;
+ const label=m.current?'Em andamento':m.last?'Último fechamento':'Aguardando produção';
+ const text=r?`<span class="turn55-period">${label} · T${r.season} R${r.round}</span><span>${giIcon('crate')} <b>${r.harvest.length}</b> tipos entregues</span><span>${m.current?'Receitas':'Variação de caixa'} <b class="${turn55Tone(m.current?r.rev:r.delta)}">${turn55Money(m.current?r.rev:r.delta)}</b></span>`:`<span class="turn55-period">${label}</span><span>O resumo aparece após rolar o dado.</span>`;
+ const html=`<div class="turn55-strip-data">${text}</div>`;
+ if(el.innerHTML!==html){const focused=el.contains(document.activeElement);el.innerHTML=html;if(focused)el.querySelector('button')?.focus({preventScroll:true});}
+}
+function inventoryRoundReport(p,d){
+ const {current,last}=turn55Model(p,game);
+ const metric=(label,v,cls='')=>balanceMetric(label,turn55Money(v),cls);
+ const section=(r,closed)=>{
+ const key=closed?'last':'current';
+ if(!r)return `<section class="turn55-sheet"><h3>${closed?'Último fechamento':'Turno atual'}</h3><p>${closed?'Nenhum turno encerrado ainda.':'Role o dado na sua vez para iniciar o relatório.'}</p></section>`;
+ const harvest=r.harvest.map(h=>{const prod=MdT.products[h.pid],factor=Number.isFinite(h.factor)?Math.round(h.factor*100):null;return `<article class="turn55-crop">${pIcon(h.pid,'pimg-md')}<div><b>${esc(prod.name)}</b><strong>${h.units.toLocaleString('pt-BR',{maximumFractionDigits:1})} <small>${esc(prod.unit)}</small></strong><span class="${factor!==null&&factor<90?'negative':''}">${factor===null?'Rendimento não informado':factor+'% de rendimento'}</span></div></article>`;}).join('');
+ const max=Math.max(1,Math.abs(r.rev||0),Math.abs(r.exp||0));
+ const bar=(name,v,color)=>`<div class="turn55-bar"><span>${name}</span><b>${turn55Money(v)}</b><div><i style="--fill:${Math.min(100,Math.abs(v||0)/max*100)}%;--bar:${color}"></i></div></div>`;
+ const t=r.tax,u=r.upkeep;
+ const tax=t?`<div class="turn55-metrics">${metric('Imposto apurado',t.due)}${metric('Imposto pago',t.paid)}${metric('Juros',t.interest)}${metric('Conta pendente no fechamento',t.debt,t.debt?'negative':'')}</div>`:'<p>Tributos do turno ainda não apurados.</p>';
+ const upkeep=u?`<div class="turn55-metrics">${[['Salários','salary'],['Água','water'],['Energia','energy'],['Manutenção','maintenance'],['Veterinário','veterinary'],['Ração emergencial','feed'],['Refeições','meals'],['Parcela de empréstimo','loan']].map(([n,k])=>metric(n,u[k])).join('')}${metric('Restituição da loja',r.refund)}${u.recovery>0?metric(recovery68Text('Amortização da recuperação','Recovery repayment'),u.recovery):''}</div><p>Os valores acima detalham o fechamento; não devem ser somados novamente às despesas. Parcelas de empréstimo podem reduzir o caixa sem integrar as despesas contábeis.</p>`:'<p>Custos de fechamento ainda não registrados.</p>';
+ return `<section class="turn55-sheet" data-turn55="${key}"><header><div><small>Temporada ${esc(r.season)} · Rodada ${esc(r.round)}</small><h3>${closed?'Último fechamento':'Turno atual'}</h3></div><span class="turn55-tag">${closed?'Encerrado':'Em andamento'}</span></header><div class="turn55-metrics turn55-main">${balanceMetric('Dado',r.roll??'—')}${metric('Bônus do dado',r.bonus)}${metric('Receitas',r.rev,'positive')}${metric('Despesas',r.exp)}${metric('Resultado contábil',r.net,turn55Tone(r.net))}${metric('Variação de caixa',r.delta,turn55Tone(r.delta))}${metric(closed?'Saldo no fechamento':'Saldo atual',r.cash)}</div><div class="turn55-bars">${bar('Receitas',r.rev,'#79ba55')}${bar('Despesas',r.exp,'#d7945e')}</div><h4>Entregas da produção</h4><div class="turn55-harvest">${harvest||'<p>Nenhum lote maduro registrado nesta rolagem.</p>'}</div>${closed?`<details data-turn55-detail="tax"><summary>Impostos e contas</summary>${tax}</details><details data-turn55-detail="upkeep"><summary>Custos e manutenção</summary>${upkeep}</details>`:'<p>Despesas e receitas podem mudar até o encerramento.</p>'}</section>`;
+ };
+ return `<div class="turn55-report"><div class="turn55-intro"><h2>Caderno de entregas e balanço</h2><p>Entregas em suas unidades originais, receitas, despesas e caixa em um só lugar. O relatório não interrompe a partida.</p></div>${section(current,false)}${section(last,true)}${p.tax?.lastSeason?`<section class="turn55-sheet"><h3>Acerto fiscal da temporada ${esc(p.tax.lastSeason.season)}</h3><div class="turn55-metrics">${metric('Pago no acerto',p.tax.lastSeason.paid)}${metric('Restituição',p.tax.lastSeason.refund)}${metric('Multa',p.tax.lastSeason.fine)}${metric('Dívida após acerto',p.tax.lastSeason.debt)}</div><p>Apuração da temporada, separada do fechamento do turno.</p></section>`:''}${season56Archive()}</div>`;
+}
+
+function onPayTaxDebt(){dispatch('payTaxDebt',[],{sound:'cash'});}
+function processedEstimate(p) {
+  let v = 0;
+  MdT.productIds.forEach(pid => { v += (p.processed[pid] ?? 0) * (game.market[pid]?.processed ?? 0); });
+  v *= MdT.sellMult(p);
+  if ((p.procBoostTurns ?? 0) > 0) v *= MdT.SELL_MULT_GOURMET;
+  return v;
+}
+function renderSidebar() {
+  const p = active(); if (!p) return;
+  $('turn-badge-wrap').innerHTML = `<div class="turn-badge ${p.role === 'bot' ? 'bot' : 'human'}">${giReplace(p.role === 'bot' ? `🤖 IA: ${esc(p.name)}` : `⚡ Turno: ${esc(p.name)}`)}</div>`;
+  const mw = $('mission-wrap'), owner=balanceHolder();
+  if(owner?.missionJourney69)renderMission69(owner,mw);
+  else if (owner?.mission) {
+    const done = MdT.evalMission(owner), wasOpen = !!mw.querySelector?.('details[open]');
+    mw.innerHTML = giReplace(`<details class="mission-card mdt-compact-mission" ${wasOpen?'open':''}>
+      <summary><span class="mission-name m64-copy">${giIcon('target')} ${esc(owner.mission.name)}</span><span class="mdt-mission-state ${done?'done':''}">${done?'Meta atingida':'Em andamento'}</span>${mission65Overview(owner)}</summary>
+      <div class="mdt-mission-description m64-copy">${mission65Details(owner)}</div>
+    </details>`);
+  } else mw.innerHTML = '';
+  const df = $('dice-face');
+  if (!rolling && df) {
+    diceShowFace(game.lastRoll || 0); // RF-113 c: repouso sempre na última face (rev. v3.24.0/RF-127: cubo na face 1 quando ninguém rolou)
+  }
+  const dbl = $('dice-bonus-label');
+  const dbVal = game.diceBonus ?? MdT.DICE_BONUS;
+  const dbShort = dbVal >= 1000 ? `R$${(dbVal / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}k` : money.format(dbVal);
+  if (game.hasRolled && game.lastRoll) dbl.innerHTML = `<span style="color:#7fda5e;font-weight:700">+${money.format(game.lastRoll * dbVal)} (dado × ${dbShort})</span>`;
+  else dbl.innerHTML = `<span>Rolando → dado × ${dbShort}</span>`;
+  renderRollBtn();
+  syncDice52();
+  // Ações rápidas do produto selecionado
+  const qa = $('quick-actions-wrap');
+  if (game.hasRolled && isHuman() && !game.gameOver) {
+    if (!MdT.products[selectedProduct] || !(p.productions[selectedProduct] > 0)) {
+      selectedProduct = MdT.productIds.find(pid => p.productions[pid] > 0) ?? 'soja';
+    }
+    const prod = MdT.products[selectedProduct];
+    const anyProcessed = MdT.productIds.some(pid => (p.processed[pid] ?? 0) > 0);
+    const sick = (p.disease[selectedProduct] ?? 0) > 0;
+    const protSel = p.protect?.[selectedProduct] ?? 0;
+    const pest = prod.pest;
+    const ctrls = p.pestControl[pest] ?? 0;
+    // RF-042: na 1ª vez da partida com problema, a seta vermelha aponta o Tratar por ~10 s
+    qa.innerHTML = giReplace(`<div style="background:rgba(0,0,0,.3);border:1px solid var(--bark-light);border-radius:8px;padding:8px 10px">
