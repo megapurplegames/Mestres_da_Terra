@@ -133,3 +133,11 @@ jobs:
           print(f"Integridade aprovada: {total} bytes; SHA-256 {actual_sha256}")
           print(f"HTML estruturalmente reconhecido; {len(parser.scripts)} scripts inline passaram em node --check.")
           PY
+
+      - name: Upload reconstructed HTML for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: mestres-da-terra-preview-69
+          path: Mestres_da_Terra_3.51_previa_69.html
+          if-no-files-found: error
+          retention-days: 3
