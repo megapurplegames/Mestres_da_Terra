@@ -41,6 +41,7 @@ jobs:
           from pathlib import Path
           import subprocess
           import tempfile
+          import re
 
           root = Path("Mestres_da_Terra_3.51_previa_69_parts")
           expected_names = [f"part-{i:03d}.binpart" for i in range(1, 38)]
@@ -72,6 +73,8 @@ jobs:
           class InlineScripts(HTMLParser):
               def __init__(self):
                   super().__init__(convert_charrefs=False)
+                  self.ids = []
+                  self.tag_counts = {}
                   self.in_script = False
                   self.capture = False
                   self.script_type = ""
@@ -79,9 +82,13 @@ jobs:
                   self.scripts = []
 
               def handle_starttag(self, tag, attrs):
-                  if tag.lower() != "script":
-                      return
+                  tag = tag.lower()
+                  self.tag_counts[tag] = self.tag_counts.get(tag, 0) + 1
                   attrs = dict(attrs)
+                  if attrs.get("id"):
+                      self.ids.append(attrs["id"])
+                  if tag != "script":
+                      return
                   self.in_script = True
                   self.script_type = attrs.get("type", "").split(";", 1)[0].strip().lower()
                   self.capture = "src" not in attrs and self.script_type in {
@@ -114,6 +121,13 @@ jobs:
           parser.feed(html)
           if not parser.scripts:
               raise SystemExit("Nenhum script JavaScript inline foi encontrado.")
+          duplicates = sorted({value for value in parser.ids if parser.ids.count(value) > 1})
+          if duplicates:
+              raise SystemExit(f"IDs DOM duplicados: {duplicates}")
+          data_uri_count = len(re.findall(r"data:image/", html, re.IGNORECASE))
+          base64_chars = sum(len(value) for value in re.findall(
+              r"data:image/[^;]+;base64,([A-Za-z0-9+/=]+)", html, re.IGNORECASE
+          ))
 
           with tempfile.TemporaryDirectory() as temp_dir:
               for index, (script_type, source) in enumerate(parser.scripts, start=1):
@@ -131,6 +145,8 @@ jobs:
                       raise SystemExit(result.returncode)
 
           print(f"Integridade aprovada: {total} bytes; SHA-256 {actual_sha256}")
+          print(f"DOM aprovado: {len(parser.ids)} IDs sem duplicatas; {parser.tag_counts.get('img', 0)} tags img.")
+          print(f"Assets inline: {data_uri_count} data URIs; {base64_chars} caracteres base64.")
           print(f"HTML estruturalmente reconhecido; {len(parser.scripts)} scripts inline passaram em node --check.")
           PY
 
