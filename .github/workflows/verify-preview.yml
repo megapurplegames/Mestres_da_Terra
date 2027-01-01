@@ -1,4 +1,4 @@
-name: Verify Mestres da Terra preview
+name: Verify and package Mestres da Terra preview
 
 on:
   push:
