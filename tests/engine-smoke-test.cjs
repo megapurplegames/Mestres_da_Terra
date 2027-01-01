@@ -60,8 +60,12 @@ try {
       assert.ok(Number.isInteger(game.activePlayer) && game.activePlayer >= 0 && game.activePlayer < 8, 'jogador ativo válido');
       assert.ok(game.players.every(player => Number.isFinite(player.cash) && player.cash > -1e9), 'saldos finitos');
       assert.ok(
-        game.players.every(player => player.inventory && Object.values(player.inventory).every(value => Number.isFinite(value))),
-        'inventários numéricos'
+        game.players.every(player => player.inventory && Object.values(player.inventory).every(value => Number.isFinite(value) && value >= 0)),
+        'inventários finitos e não negativos'
+      );
+      assert.ok(
+        game.players.every(player => Object.values(player.productions).every(value => Number.isFinite(value) && value >= 0)),
+        'produções finitas e não negativas'
       );
       turns++;
     }
@@ -83,12 +87,15 @@ try {
     simulate(314159, 3),
     simulate(271828, 5)
   ];
+  const stressRuns = [];
+  for (let seed = 1; seed <= 50; seed++) stressRuns.push(simulate(seed * 7919, 5));
 
   process.stdout.write(JSON.stringify({
     status: 'PASS',
     products: DATA.productIds.length,
     publicActions: MdT.PUBLIC_ACTIONS.length,
-    simulations
+    simulations,
+    stress: { simulations: stressRuns.length, turns: stressRuns.reduce((sum, run) => sum + run.turns, 0), seeds: [7919, 395950] }
   }, null, 2) + '\n');
 } finally {
   fs.rmSync(tempDir, { recursive: true, force: true });
