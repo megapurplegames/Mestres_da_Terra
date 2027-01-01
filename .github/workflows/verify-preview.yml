@@ -1,0 +1,135 @@
+name: Verify Mestres da Terra preview
+
+on:
+  push:
+    branches:
+      - main
+      - "automation/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reconstruct-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Reconstruct HTML and verify source integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from hashlib import sha256
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import subprocess
+          import tempfile
+
+          root = Path("Mestres_da_Terra_3.51_previa_69_parts")
+          expected_names = [f"part-{i:03d}.binpart" for i in range(1, 38)]
+          actual_names = sorted(p.name for p in root.glob("part-*.binpart"))
+          if actual_names != expected_names:
+              missing = sorted(set(expected_names) - set(actual_names))
+              extra = sorted(set(actual_names) - set(expected_names))
+              raise SystemExit(f"Partes incorretas. Ausentes={missing}; extras={extra}")
+
+          output = Path("Mestres_da_Terra_3.51_previa_69.html")
+          digest = sha256()
+          total = 0
+          with output.open("wb") as target:
+              for name in expected_names:
+                  with (root / name).open("rb") as source:
+                      while chunk := source.read(1024 * 1024):
+                          target.write(chunk)
+                          digest.update(chunk)
+                          total += len(chunk)
+
+          expected_size = 29_703_660
+          expected_sha256 = "d518b42994844cedb687aa78550b15e8f0a4d5e210419830bc8db7dca2f2429d"
+          actual_sha256 = digest.hexdigest()
+          if total != expected_size:
+              raise SystemExit(f"Tamanho incorreto: {total}; esperado: {expected_size}")
+          if actual_sha256 != expected_sha256:
+              raise SystemExit(f"SHA-256 incorreto: {actual_sha256}; esperado: {expected_sha256}")
+
+          class InlineScripts(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=False)
+                  self.in_script = False
+                  self.capture = False
+                  self.script_type = ""
+                  self.parts = []
+                  self.scripts = []
+
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() != "script":
+                      return
+                  attrs = dict(attrs)
+                  self.in_script = True
+                  self.script_type = attrs.get("type", "").split(";", 1)[0].strip().lower()
+                  self.capture = "src" not in attrs and self.script_type in {
+                      "", "text/javascript", "application/javascript", "module",
+                      "text/ecmascript", "application/ecmascript"
+                  }
+                  self.parts = []
+
+              def handle_data(self, data):
+                  if self.in_script and self.capture:
+                      self.parts.append(data)
+
+              def handle_endtag(self, tag):
+                  if tag.lower() != "script" or not self.in_script:
+                      return
+                  if self.capture:
+                      source = "".join(self.parts)
+                      if source.strip():
+                          self.scripts.append((self.script_type, source))
+                  self.in_script = False
+                  self.capture = False
+                  self.parts = []
+
+          html = output.read_text(encoding="utf-8")
+          lower = html[:4096].lower()
+          if "<html" not in lower or "<body" not in html.lower() or "</html>" not in html.lower():
+              raise SystemExit("Estrutura HTML básica ausente ou incompleta.")
+
+          parser = InlineScripts()
+          parser.feed(html)
+          if not parser.scripts:
+              raise SystemExit("Nenhum script JavaScript inline foi encontrado.")
+
+          with tempfile.TemporaryDirectory() as temp_dir:
+              for index, (script_type, source) in enumerate(parser.scripts, start=1):
+                  suffix = ".mjs" if script_type == "module" else ".js"
+                  script_path = Path(temp_dir) / f"inline-{index:03d}{suffix}"
+                  script_path.write_text(source, encoding="utf-8")
+                  result = subprocess.run(
+                      ["node", "--check", str(script_path)],
+                      text=True,
+                      capture_output=True
+                  )
+                  if result.returncode:
+                      print(f"Falha de sintaxe no script inline #{index}:")
+                      print(result.stderr or result.stdout)
+                      raise SystemExit(result.returncode)
+
+          print(f"Integridade aprovada: {total} bytes; SHA-256 {actual_sha256}")
+          print(f"HTML estruturalmente reconhecido; {len(parser.scripts)} scripts inline passaram em node --check.")
+          PY
